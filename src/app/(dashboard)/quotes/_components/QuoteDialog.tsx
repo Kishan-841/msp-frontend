@@ -29,7 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { useRouter } from "next/navigation";
 import api from "@/lib/axios";
-import { formatINR } from "@/lib/utils";
+import { cn, formatINR } from "@/lib/utils";
 import { notify } from "@/lib/notify";
 import type { Quote, Lead } from "@/types";
 
@@ -42,8 +42,9 @@ type DraftItem = {
   unit: string;
   unitPrice: number;
   gstPercent: number;
+  buyingPrice: number; // our cost per unit, excl. GST (internal — never on the customer's quote)
 };
-type DraftService = { description: string; price: number; gstPercent: number };
+type DraftService = { description: string; price: number; gstPercent: number; buyingPrice: number };
 type DraftRequirement = {
   name: string;
   items: DraftItem[];
@@ -51,6 +52,10 @@ type DraftRequirement = {
 };
 
 const DEFAULT_GST = 18;
+// make · model · HSN · qty · unit · buying · selling · GST · amount · remove
+const ITEM_GRID = "grid grid-cols-[1.3fr_1.5fr_0.8fr_0.6fr_0.9fr_1fr_1fr_0.7fr_1fr_auto]";
+// description · buying · selling · GST · amount · remove
+const SERVICE_GRID = "grid grid-cols-[3.4fr_1.1fr_1.1fr_0.7fr_1.1fr_auto]";
 const emptyItem = (): DraftItem => ({
   make: "",
   description: "",
@@ -59,11 +64,13 @@ const emptyItem = (): DraftItem => ({
   unit: DEFAULT_UNIT,
   unitPrice: 0,
   gstPercent: DEFAULT_GST,
+  buyingPrice: 0,
 });
 const emptyService = (): DraftService => ({
   description: "",
   price: 0,
   gstPercent: DEFAULT_GST,
+  buyingPrice: 0,
 });
 const emptyRequirement = (): DraftRequirement => ({
   name: "",
@@ -89,8 +96,37 @@ function totalsFor(reqs: DraftRequirement[]) {
   ]);
   const subtotal = round2(lines.reduce((a, l) => a + l.taxable, 0));
   const gst = round2(lines.reduce((a, l) => a + l.gst, 0));
-  return { subtotal, gst, total: round2(subtotal + gst) };
+  return { subtotal, gst, total: round2(subtotal + gst), ...costOf(reqs) };
 }
+
+/** Buying total and margin, excl. GST — only lines with a buying price count */
+function costOf(reqs: DraftRequirement[]) {
+  let buying = 0;
+  let sellingCosted = 0; // selling value of the lines that have a buying price
+  let missing = 0;
+  for (const r of reqs) {
+    for (const it of r.items) {
+      const b = Number(it.buyingPrice) || 0;
+      if (b > 0) {
+        buying += (Number(it.quantity) || 0) * b;
+        sellingCosted += itemLine(it).taxable;
+      } else missing++;
+    }
+    for (const sv of r.services) {
+      const b = Number(sv.buyingPrice) || 0;
+      if (b > 0) {
+        buying += b;
+        sellingCosted += serviceLine(sv).taxable;
+      } else missing++;
+    }
+  }
+  buying = round2(buying);
+  const margin = round2(sellingCosted - buying);
+  return { buying, margin, marginPct: sellingCosted > 0 ? (margin / sellingCosted) * 100 : null, missingCost: missing };
+}
+
+/** Selling below cost — highlight the rate */
+const belowCost = (sell: number, buy: number) => (Number(buy) || 0) > 0 && (Number(sell) || 0) < (Number(buy) || 0);
 
 function validate(reqs: DraftRequirement[]): string | null {
   if (reqs.length === 0) return "Add at least one requirement.";
@@ -208,11 +244,13 @@ export function QuoteDialog({
             unit: it.unit,
             unitPrice: it.unitPrice,
             gstPercent: it.gstPercent,
+            buyingPrice: it.buyingPrice ?? 0,
           })),
           services: r.services.map((sv) => ({
             description: sv.description,
             price: sv.price,
             gstPercent: sv.gstPercent,
+            buyingPrice: sv.buyingPrice ?? 0,
           })),
         }))
       );
@@ -281,11 +319,13 @@ export function QuoteDialog({
             unit: it.unit.trim() || DEFAULT_UNIT,
             unitPrice: Number(it.unitPrice),
             gstPercent: Number(it.gstPercent),
+            buyingPrice: Number(it.buyingPrice) > 0 ? Number(it.buyingPrice) : undefined,
           })),
           services: r.services.map((sv) => ({
             description: sv.description.trim(),
             price: Number(sv.price),
             gstPercent: Number(sv.gstPercent),
+            buyingPrice: Number(sv.buyingPrice) > 0 ? Number(sv.buyingPrice) : undefined,
           })),
         })),
       };
@@ -431,14 +471,17 @@ export function QuoteDialog({
                     <div className="-mx-1 overflow-x-auto px-1 py-1">
                       {/* padding gives focus rings room (a scroll container clips anything outside it);
                           negative margin only on the sides so the vertical spacing stays intact */}
-                      <div className="min-w-[800px] space-y-1.5">
-                        <div className="grid grid-cols-[1.4fr_1.6fr_0.9fr_0.7fr_0.9fr_1.1fr_0.7fr_1.1fr_auto] gap-2 px-1 text-[11px] font-medium text-muted-foreground">
+                      <div className="min-w-[920px] space-y-1.5">
+                        <div className={cn(ITEM_GRID, "gap-2 px-1 text-[11px] font-medium text-muted-foreground")}>
                           <span>Make</span>
                           <span>Model / description</span>
                           <span>HSN</span>
                           <span>Qty</span>
                           <span>Unit</span>
-                          <span>Rate (excl. GST)</span>
+                          <span title="What we expect to pay per unit, excl. GST — internal, never shown to the customer">
+                            Buying rate
+                          </span>
+                          <span>Selling rate (excl. GST)</span>
                           <span>GST %</span>
                           <span className="text-right">Amount</span>
                           <span className="w-8" />
@@ -446,7 +489,7 @@ export function QuoteDialog({
                         {req.items.map((it, ii) => (
                           <div
                             key={ii}
-                            className="grid grid-cols-[1.4fr_1.6fr_0.9fr_0.7fr_0.9fr_1.1fr_0.7fr_1.1fr_auto] items-center gap-2"
+                            className={cn(ITEM_GRID, "items-center gap-2")}
                           >
                             <Input
                               aria-label={`Item ${ii + 1} make`}
@@ -487,8 +530,24 @@ export function QuoteDialog({
                               type="number"
                               onFocus={(e) => e.target.select()}
                               min={0}
-                              className="tabular-nums"
-                              aria-label={`Item ${ii + 1} rate excluding GST`}
+                              className="border-dashed bg-amber-500/[0.04] tabular-nums"
+                              aria-label={`Item ${ii + 1} buying rate excluding GST`}
+                              value={it.buyingPrice}
+                              onChange={(e) =>
+                                updateItem(ri, ii, { buyingPrice: Number(e.target.value) })
+                              }
+                            />
+                            <Input
+                              type="number"
+                              onFocus={(e) => e.target.select()}
+                              min={0}
+                              className={cn(
+                                "tabular-nums",
+                                belowCost(it.unitPrice, it.buyingPrice) && "border-destructive text-destructive"
+                              )}
+                              title={belowCost(it.unitPrice, it.buyingPrice) ? "Selling below the buying rate" : undefined}
+                              aria-label={`Item ${ii + 1} selling rate excluding GST`}
+                              aria-invalid={belowCost(it.unitPrice, it.buyingPrice) || undefined}
                               value={it.unitPrice}
                               onChange={(e) =>
                                 updateItem(ri, ii, { unitPrice: Number(e.target.value) })
@@ -539,9 +598,10 @@ export function QuoteDialog({
                   </p>
                   {req.services.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="grid grid-cols-[4fr_1.1fr_0.7fr_1.1fr_auto] gap-2 px-1 text-[11px] font-medium text-muted-foreground">
+                      <div className={cn(SERVICE_GRID, "gap-2 px-1 text-[11px] font-medium text-muted-foreground")}>
                         <span>Description (incl. provider)</span>
-                        <span>Price (excl. GST)</span>
+                        <span title="What we expect to pay, excl. GST — internal, never shown to the customer">Buying price</span>
+                        <span>Selling price (excl. GST)</span>
                         <span>GST %</span>
                         <span className="text-right">Amount</span>
                         <span className="w-8" />
@@ -549,7 +609,7 @@ export function QuoteDialog({
                       {req.services.map((sv, si) => (
                         <div
                           key={si}
-                          className="grid grid-cols-[4fr_1.1fr_0.7fr_1.1fr_auto] items-center gap-2"
+                          className={cn(SERVICE_GRID, "items-center gap-2")}
                         >
                           <Input
                             aria-label={`Service ${si + 1} description`}
@@ -563,8 +623,24 @@ export function QuoteDialog({
                             type="number"
                             onFocus={(e) => e.target.select()}
                             min={0}
-                            className="tabular-nums"
-                            aria-label={`Service ${si + 1} price excluding GST`}
+                            className="border-dashed bg-amber-500/[0.04] tabular-nums"
+                            aria-label={`Service ${si + 1} buying price excluding GST`}
+                            value={sv.buyingPrice}
+                            onChange={(e) =>
+                              updateService(ri, si, { buyingPrice: Number(e.target.value) })
+                            }
+                          />
+                          <Input
+                            type="number"
+                            onFocus={(e) => e.target.select()}
+                            min={0}
+                            className={cn(
+                              "tabular-nums",
+                              belowCost(sv.price, sv.buyingPrice) && "border-destructive text-destructive"
+                            )}
+                            title={belowCost(sv.price, sv.buyingPrice) ? "Selling below the buying price" : undefined}
+                            aria-label={`Service ${si + 1} selling price excluding GST`}
+                            aria-invalid={belowCost(sv.price, sv.buyingPrice) || undefined}
                             value={sv.price}
                             onChange={(e) =>
                               updateService(ri, si, { price: Number(e.target.value) })
@@ -660,6 +736,36 @@ export function QuoteDialog({
                 <span className="text-lg font-semibold tabular-nums">
                   {formatINR(totals.total)}
                 </span>
+              </div>
+              {/* internal: what it costs us and what we make — not on the customer's quote */}
+              <div className="mt-2 space-y-1 border-t border-dashed border-border pt-2">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Buying total (excl. GST)</span>
+                  <span className="tabular-nums">{totals.buying > 0 ? formatINR(totals.buying) : "—"}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Margin</span>
+                  <span
+                    className={cn(
+                      "font-semibold tabular-nums",
+                      totals.buying === 0
+                        ? "text-muted-foreground"
+                        : totals.margin < 0
+                          ? "text-destructive"
+                          : "text-emerald-600 dark:text-emerald-400"
+                    )}
+                  >
+                    {totals.buying > 0
+                      ? `${formatINR(totals.margin)}${totals.marginPct !== null ? ` (${totals.marginPct.toFixed(1)}%)` : ""}`
+                      : "Add buying rates"}
+                  </span>
+                </div>
+                {totals.buying > 0 && totals.missingCost > 0 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    {totals.missingCost} line{totals.missingCost === 1 ? "" : "s"} without a buying rate {totals.missingCost === 1 ? "is" : "are"} left out of the margin.
+                  </p>
+                )}
+                <p className="text-[11px] text-muted-foreground">Internal only — the customer never sees buying rates.</p>
               </div>
             </div>
           </div>

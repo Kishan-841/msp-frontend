@@ -109,6 +109,15 @@ export default function VendorsPage() {
         ),
       },
       {
+        key: "credit",
+        header: "Credit period",
+        cell: (v) => (
+          <span className="text-sm tabular-nums text-muted-foreground">
+            {v.creditDays == null ? "—" : v.creditDays === 0 ? "Immediate" : `${v.creditDays} days`}
+          </span>
+        ),
+      },
+      {
         key: "actions",
         header: "Actions",
         headClassName: "w-28 text-right",

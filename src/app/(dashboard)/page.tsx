@@ -39,6 +39,7 @@ import {
   type DistributionItem,
 } from "./_components/StatusDonut";
 import { TeamTable, type TeamMemberStats } from "./_components/TeamTable";
+import { VendorDues } from "./_components/VendorDues";
 
 interface Overview {
   activeLeads: { value: number; delta: number };
@@ -188,6 +189,9 @@ export default function DashboardPage() {
       <>
 
       <NextSteps />
+
+      {/* credit periods running out — Admin and Accounts pay vendors */}
+      {(user?.role === "ADMIN" || isAccounts) && <VendorDues />}
 
       {/* Accounts: money KPIs instead of the sales pipeline ones */}
       {isAccounts && money && (

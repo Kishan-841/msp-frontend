@@ -1,14 +1,15 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Pencil, Receipt, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { PillTabs, type PillTab } from "@/components/ui/tabs-pill";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { formatDateIN, formatINR, formatPaymentStatus, getPaymentStatusColor } from "@/lib/utils";
+import { cn, formatDateIN, formatINR, formatPaymentStatus, getPaymentStatusColor } from "@/lib/utils";
+import { DUE_TONE_CLASS, daysUntil, dueLabel } from "@/lib/dueIn";
 import { BillDialog } from "@/components/accounts/BillDialog";
 import { RecordBillDialog } from "@/components/accounts/RecordBillDialog";
 import { PaymentDialog } from "@/components/accounts/PaymentDialog";
@@ -18,12 +19,13 @@ import { usePagedCount, usePagedList } from "./usePagedList";
 
 const VIEWS = ["ready", "bills", "payments", "balances"] as const;
 type View = (typeof VIEWS)[number];
-type StatusFilter = PaymentStatus | "OVERDUE" | "ALL";
+type StatusFilter = PaymentStatus | "OVERDUE" | "DUE_SOON" | "ALL";
 const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   { value: "ALL", label: "All statuses" },
   { value: "UNPAID", label: "Unpaid" },
   { value: "PARTIALLY_PAID", label: "Partly paid" },
   { value: "PAID", label: "Paid" },
+  { value: "DUE_SOON", label: "Due within 10 days" },
   { value: "OVERDUE", label: "Overdue" },
 ];
 
@@ -44,7 +46,12 @@ export function VendorTab({
 }) {
   const router = useRouter();
   const view: View = VIEWS.includes(viewParam as View) ? (viewParam as View) : "ready";
-  const [status, setStatus] = useState<StatusFilter>("ALL");
+  // ?status=DUE_SOON / OVERDUE opens the list already filtered (links from the dashboard and to-dos)
+  const searchParams = useSearchParams();
+  const [status, setStatus] = useState<StatusFilter>(() => {
+    const s = searchParams.get("status") as StatusFilter | null;
+    return s && STATUS_FILTERS.some((f) => f.value === s) ? s : "ALL";
+  });
   const [recording, setRecording] = useState<ReadyToBill | null>(null);
   const [editing, setEditing] = useState<PurchaseInvoice | null>(null);
   const [paying, setPaying] = useState<PurchaseInvoice | null>(null);
@@ -96,12 +103,18 @@ export function VendorTab({
         key: "due",
         header: "Due",
         cell: (b) => {
-          const overdue = b.paymentStatus !== "PAID" && b.dueDate && b.dueDate.slice(0, 10) < today;
+          if (!b.dueDate) return <span className="text-sm text-muted-foreground">—</span>;
+          if (b.paymentStatus === "PAID") return <span className="text-sm text-muted-foreground">{formatDateIN(b.dueDate)}</span>;
+          const due = dueLabel(daysUntil(b.dueDate, today));
           return (
-            <span className={overdue ? "text-sm font-medium text-destructive" : "text-sm text-muted-foreground"}>
-              {formatDateIN(b.dueDate)}
-              {overdue ? " · overdue" : ""}
-            </span>
+            <div className="space-y-0.5">
+              <div className="text-sm text-muted-foreground">{formatDateIN(b.dueDate)}</div>
+              {due.tone !== "later" && (
+                <span className={cn("inline-block rounded-full px-2 py-px text-[11px] font-medium", DUE_TONE_CLASS[due.tone])}>
+                  {due.text}
+                </span>
+              )}
+            </div>
           );
         },
       },

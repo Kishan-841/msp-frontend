@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import api from "@/lib/axios";
 import { useDiscardGuard } from "@/hooks/useDiscardGuard";
 import { notify } from "@/lib/notify";
+import { addDays, todayIST } from "@/lib/dueIn";
 import { apiErrorMessage, formatINR } from "@/lib/utils";
 import { uploadAttachment } from "@/components/attachments/AttachmentList";
 import type { ReadyToBill } from "@/types";
@@ -52,8 +53,10 @@ export function RecordBillDialog({
   useEffect(() => {
     if (!po) return;
     setQty(po.remaining);
-    setInvoiceDate(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
-    setDueDate(new Date(Date.now() + 30 * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
+    const today = todayIST();
+    setInvoiceDate(today);
+    // due = invoice date + the vendor's credit period (30 days if none is set)
+    setDueDate(addDays(today, po.vendor.creditDays ?? 30));
     setVendorNo("");
     setNotes("");
     setFile(null);
@@ -63,6 +66,7 @@ export function RecordBillDialog({
   const guard = useDiscardGuard(touched && !saving, onClose);
 
   if (!po) return null;
+  const credit = po.vendor.creditDays ?? 30;
 
   const lines = po.lines.map((l, i) => {
     const taxable = round2((Number(qty[i]) || 0) * l.rate);
@@ -169,11 +173,28 @@ export function RecordBillDialog({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="rb-date">Invoice date</Label>
-              <Input id="rb-date" type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} />
+              <Input
+                id="rb-date"
+                type="date"
+                value={invoiceDate}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  // the due date follows the invoice date by the credit period — unless it was changed by hand
+                  if (next && dueDate === addDays(invoiceDate, credit)) setDueDate(addDays(next, credit));
+                  setInvoiceDate(next);
+                }}
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="rb-due">Due date</Label>
               <Input id="rb-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              <p className="text-[11px] text-muted-foreground">
+                {po.vendor.creditDays != null
+                  ? po.vendor.creditDays === 0
+                    ? "Credit period: pay immediately"
+                    : `Credit period: ${po.vendor.creditDays} days`
+                  : "No credit period set for this vendor — using 30 days"}
+              </p>
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-[1fr_auto]">

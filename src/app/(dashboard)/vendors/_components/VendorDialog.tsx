@@ -52,6 +52,11 @@ const vendorSchema = z.object({
     .string()
     .optional()
     .refine((v) => !v || /^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(v), "Invalid IFSC"),
+  // days we have to pay their invoice — empty = not agreed
+  creditDays: z
+    .string()
+    .optional()
+    .refine((v) => !v || (/^\d+$/.test(v) && Number(v) <= 365), "Whole days, 0–365"),
 });
 
 type FormData = z.infer<typeof vendorSchema>;
@@ -69,7 +74,10 @@ const EMPTY: FormData = {
   bankAccountName: "",
   bankAccountNumber: "",
   bankIfsc: "",
+  creditDays: "",
 };
+
+const CREDIT_PRESETS = [0, 15, 30, 45, 60, 90];
 
 interface VendorDialogProps {
   open: boolean;
@@ -117,6 +125,7 @@ export function VendorDialog({ open, onClose, onSuccess, vendor }: VendorDialogP
             bankAccountName: vendor.bankAccountName ?? "",
             bankAccountNumber: vendor.bankAccountNumber ?? "",
             bankIfsc: vendor.bankIfsc ?? "",
+            creditDays: vendor.creditDays != null ? String(vendor.creditDays) : "",
           }
         : EMPTY
     );
@@ -141,6 +150,7 @@ export function VendorDialog({ open, onClose, onSuccess, vendor }: VendorDialogP
         bankAccountName: data.bankAccountName ?? "",
         bankAccountNumber: data.bankAccountNumber ?? "",
         bankIfsc: (data.bankIfsc ?? "").toUpperCase(),
+        creditDays: data.creditDays ? Number(data.creditDays) : null,
       };
       const { data: res } = isEdit
         ? await api.put(`/vendors/${vendor.id}`, payload)
@@ -239,6 +249,45 @@ export function VendorDialog({ open, onClose, onSuccess, vendor }: VendorDialogP
               <span className="text-xs font-normal text-muted-foreground">(comma separated)</span>
             </Label>
             <Input id="v-products" placeholder="Fortinet, Sophos" {...register("products")} />
+          </div>
+          <div className="space-y-2 rounded-lg border border-border p-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <Label htmlFor="v-credit" className="text-sm font-medium">
+                Credit period
+              </Label>
+              <span className="text-xs text-muted-foreground">Days we get to pay their invoice</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-28">
+                <Input
+                  id="v-credit"
+                  inputMode="numeric"
+                  placeholder="e.g. 30"
+                  className="pr-12 tabular-nums"
+                  {...register("creditDays")}
+                />
+                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                  days
+                </span>
+              </div>
+              {CREDIT_PRESETS.map((d) => (
+                <Button
+                  key={d}
+                  type="button"
+                  size="sm"
+                  variant={watch("creditDays") === String(d) ? "default" : "outline"}
+                  className="h-8 px-2.5 tabular-nums"
+                  onClick={() => setValue("creditDays", String(d), { shouldDirty: true, shouldValidate: true })}
+                >
+                  {d === 0 ? "Immediate" : d}
+                </Button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Sets the due date on their invoices (invoice date + credit period). You&apos;ll be reminded 10 days
+              before it ends.
+            </p>
+            {fieldError(errors.creditDays?.message)}
           </div>
           <div className="space-y-2 rounded-lg border border-border p-3">
             <p className="text-sm font-medium">

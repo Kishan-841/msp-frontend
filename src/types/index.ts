@@ -130,6 +130,8 @@ export interface QuoteItem {
   unit: string;
   unitPrice: number;
   gstPercent: number;
+  /** our expected cost per unit, excl. GST — only sent to MSP TL / Admin */
+  buyingPrice?: number;
   taxableAmount: number;
   gstAmount: number;
   total: number;
@@ -139,6 +141,8 @@ export interface QuoteService {
   description: string;
   price: number;
   gstPercent: number;
+  /** our expected cost, excl. GST — only sent to MSP TL / Admin */
+  buyingPrice?: number;
   taxableAmount: number;
   gstAmount: number;
   total: number;
@@ -203,6 +207,8 @@ export interface Vendor {
   bankAccountName?: string | null;
   bankAccountNumber?: string | null;
   bankIfsc?: string | null;
+  /** days we have to pay their invoice (bill date + this = due date) */
+  creditDays?: number | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -441,7 +447,7 @@ export interface ReadyToBill {
   poNumber: string;
   sentAt?: string | null;
   gstType: GstType;
-  vendor: { id: string; name: string; gstNumber?: string | null };
+  vendor: { id: string; name: string; gstNumber?: string | null; creditDays?: number | null };
   lead: { id: string; companyName: string };
   lines: InvoiceLine[];
   billed: number[];

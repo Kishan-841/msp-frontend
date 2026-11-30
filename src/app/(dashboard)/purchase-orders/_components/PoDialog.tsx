@@ -52,7 +52,7 @@ function rowsFromQuote(quote: Quote): Row[] {
       quantity: it.quantity,
       unit: it.unit,
       customerRate: it.unitPrice,
-      buyingRate: 0,
+      buyingRate: it.buyingPrice ?? 0, // the quote's estimate — MSP TL confirms with the vendor's price
       gstPercent: it.gstPercent,
     })),
     ...req.services.map((sv) => ({
@@ -61,7 +61,7 @@ function rowsFromQuote(quote: Quote): Row[] {
       quantity: 1,
       unit: "Service",
       customerRate: sv.price,
-      buyingRate: 0,
+      buyingRate: sv.buyingPrice ?? 0,
       gstPercent: sv.gstPercent,
     })),
   ]);

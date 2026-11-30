@@ -19,6 +19,7 @@ export type TaskKey =
   | "posToSend"
   | "posToBill"
   | "billsToPay"
+  | "vendorPaymentsDue"
   | "dealsToInvoice"
   | "invoicesUnpaid"
   | "followUpsDue";
@@ -129,6 +130,12 @@ export const TASKS: Record<TaskKey, TaskInfo> = {
     title: (n) => `${s(n, "PO")} awaiting the vendor invoice`,
     hint: "When the vendor's invoice arrives, record it (we give it a PINV number).",
     href: "/accounts?side=vendors&view=ready",
+    section: "/accounts",
+  },
+  vendorPaymentsDue: {
+    title: (n) => `${s(n, "vendor payment")} due within 10 days`,
+    hint: "Credit period is ending — pay these vendor invoices before the due date.",
+    href: "/accounts?side=vendors&view=bills&status=DUE_SOON",
     section: "/accounts",
   },
   billsToPay: {

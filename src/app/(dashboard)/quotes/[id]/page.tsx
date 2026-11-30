@@ -143,6 +143,8 @@ export default function QuoteDetailPage() {
 
   // MSP TL builds/edits, Admin approves, anyone on the lead marks it sent
   const canEdit = user?.role === "MSP_TL" || user?.role === "ADMIN";
+  // buying rates are internal: MSP TL / Admin only (the API strips them for everyone else)
+  const showCost = canEdit;
   const canApprove = user?.role === "ADMIN";
   // Customer-facing steps (email, mark sent, customer accepted): the assigned Sales person or Admin
   const canShare = canWorkLead(user, quote?.lead?.assignedToId);
@@ -321,6 +323,8 @@ export default function QuoteDetailPage() {
 
   const status = quote.status as QuoteStatus;
   const hasItems = quote.items && quote.items.length > 0;
+  const labelCols = showCost ? 7 : 6; // columns before the amount column
+  const cost = quoteCost(quote.items ?? []);
 
   return (
     <div className="space-y-6 pb-6">
@@ -638,6 +642,11 @@ export default function QuoteDetailPage() {
                   <th className="px-4 py-3 text-left font-medium">Description</th>
                   <th className="w-24 px-4 py-3 text-left font-medium">HSN</th>
                   <th className="w-24 px-4 py-3 text-right font-medium">Qty</th>
+                  {showCost && (
+                    <th className="w-32 px-4 py-3 text-right font-medium" title="Internal — not on the customer's quote">
+                      Buying
+                    </th>
+                  )}
                   <th className="w-32 px-4 py-3 text-right font-medium">Rate</th>
                   <th className="w-20 px-4 py-3 text-right font-medium">GST</th>
                   <th className="w-32 px-4 py-3 text-right font-medium">Taxable</th>
@@ -647,7 +656,7 @@ export default function QuoteDetailPage() {
               {quote.items.map((req, ri) => (
                 <tbody key={ri} className="divide-y divide-border border-b border-border">
                   <tr className="bg-indigo-50/60 dark:bg-indigo-500/10">
-                    <td colSpan={6} className="px-4 py-2.5 font-semibold text-indigo-900 dark:text-indigo-200">
+                    <td colSpan={labelCols} className="px-4 py-2.5 font-semibold text-indigo-900 dark:text-indigo-200">
                       {req.name}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-indigo-900 dark:text-indigo-200">
@@ -671,6 +680,7 @@ export default function QuoteDetailPage() {
                       <td className="px-4 py-3 text-right tabular-nums">
                         {it.quantity} {it.unit}
                       </td>
+                      {showCost && <CostCell buy={it.buyingPrice} sell={it.unitPrice} />}
                       <td className="px-4 py-3 text-right font-mono tabular-nums text-muted-foreground">
                         {formatINR(it.unitPrice)}
                       </td>
@@ -695,6 +705,7 @@ export default function QuoteDetailPage() {
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">—</td>
                       <td className="px-4 py-3 text-right text-muted-foreground">—</td>
+                      {showCost && <CostCell buy={sv.buyingPrice} sell={sv.price} />}
                       <td className="px-4 py-3 text-right font-mono tabular-nums text-muted-foreground">
                         {formatINR(sv.price)}
                       </td>
@@ -713,7 +724,7 @@ export default function QuoteDetailPage() {
               ))}
               <tfoot>
                 <tr className="bg-muted/30">
-                  <td colSpan={6} className="px-4 pt-4 pb-1 text-right text-sm text-muted-foreground">
+                  <td colSpan={labelCols} className="px-4 pt-4 pb-1 text-right text-sm text-muted-foreground">
                     Subtotal (excl. GST)
                   </td>
                   <td className="px-4 pt-4 pb-1 text-right font-mono tabular-nums">
@@ -721,7 +732,7 @@ export default function QuoteDetailPage() {
                   </td>
                 </tr>
                 <tr className="bg-muted/30">
-                  <td colSpan={6} className="px-4 py-1 text-right text-sm text-muted-foreground">
+                  <td colSpan={labelCols} className="px-4 py-1 text-right text-sm text-muted-foreground">
                     GST
                   </td>
                   <td className="px-4 py-1 text-right font-mono tabular-nums">
@@ -729,13 +740,42 @@ export default function QuoteDetailPage() {
                   </td>
                 </tr>
                 <tr className="bg-muted/30">
-                  <td colSpan={6} className="px-4 pt-1 pb-4 text-right text-sm font-semibold">
+                  <td colSpan={labelCols} className="px-4 pt-1 pb-4 text-right text-sm font-semibold">
                     Grand total
                   </td>
                   <td className="px-4 pt-1 pb-4 text-right font-mono text-lg font-bold tabular-nums">
                     {formatINR(quote.totalAmount)}
                   </td>
                 </tr>
+                {showCost && cost.buying > 0 && (
+                  <>
+                    <tr className="border-t border-dashed border-border bg-amber-500/[0.04]">
+                      <td colSpan={labelCols} className="px-4 pt-3 pb-1 text-right text-sm text-muted-foreground">
+                        Buying total (excl. GST) <span className="text-xs">· internal</span>
+                      </td>
+                      <td className="px-4 pt-3 pb-1 text-right font-mono tabular-nums">{formatINR(cost.buying)}</td>
+                    </tr>
+                    <tr className="bg-amber-500/[0.04]">
+                      <td colSpan={labelCols} className="px-4 pt-1 pb-3 text-right text-sm font-medium">
+                        Margin
+                        {cost.missing > 0 && (
+                          <span className="ml-1 text-xs font-normal text-muted-foreground">
+                            ({cost.missing} line{cost.missing === 1 ? "" : "s"} without a buying rate left out)
+                          </span>
+                        )}
+                      </td>
+                      <td
+                        className={cn(
+                          "px-4 pt-1 pb-3 text-right font-mono font-semibold tabular-nums",
+                          cost.margin < 0 ? "text-destructive" : "text-emerald-600 dark:text-emerald-400"
+                        )}
+                      >
+                        {formatINR(cost.margin)}
+                        {cost.pct !== null && <span className="block text-xs font-normal">{cost.pct.toFixed(1)}%</span>}
+                      </td>
+                    </tr>
+                  </>
+                )}
               </tfoot>
             </table>
           ) : (
@@ -939,5 +979,45 @@ export default function QuoteDetailPage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/** Buying total and margin (excl. GST) over the lines that have a buying price */
+function quoteCost(reqs: Quote["items"]) {
+  let buying = 0;
+  let selling = 0;
+  let missing = 0;
+  for (const r of reqs) {
+    for (const it of r.items) {
+      if ((it.buyingPrice ?? 0) > 0) {
+        buying += it.quantity * (it.buyingPrice ?? 0);
+        selling += it.taxableAmount;
+      } else missing++;
+    }
+    for (const sv of r.services) {
+      if ((sv.buyingPrice ?? 0) > 0) {
+        buying += sv.buyingPrice ?? 0;
+        selling += sv.taxableAmount;
+      } else missing++;
+    }
+  }
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const margin = r2(selling - buying);
+  return { buying: r2(buying), margin, pct: selling > 0 ? (margin / selling) * 100 : null, missing };
+}
+
+/** Internal buying rate cell — red when we sell below it */
+function CostCell({ buy, sell }: { buy?: number; sell: number }) {
+  if (!buy) return <td className="px-4 py-3 text-right text-muted-foreground">—</td>;
+  return (
+    <td
+      className={cn(
+        "bg-amber-500/[0.04] px-4 py-3 text-right font-mono tabular-nums",
+        sell < buy ? "text-destructive" : "text-muted-foreground"
+      )}
+      title={sell < buy ? "Selling below the buying rate" : undefined}
+    >
+      {formatINR(buy)}
+    </td>
   );
 }
