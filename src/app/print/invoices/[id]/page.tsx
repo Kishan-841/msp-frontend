@@ -61,6 +61,10 @@ export default function PrintInvoicePage() {
       ]}
       parties={[
         { title: "Bill to", name: inv.customerName, gstin: inv.customerGstin, state: inv.placeOfSupply, address: inv.customerAddress },
+        // delivery elsewhere → its own "Ship to" block
+        ...(inv.customerShippingAddress && inv.customerShippingAddress.trim() !== (inv.customerAddress ?? "").trim()
+          ? [{ title: "Ship to", name: inv.customerName, address: inv.customerShippingAddress }]
+          : []),
       ]}
       lines={inv.items.map((l) => ({ ...l }))}
       gstType={inv.gstType}

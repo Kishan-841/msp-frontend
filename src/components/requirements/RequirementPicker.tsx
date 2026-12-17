@@ -15,7 +15,7 @@ import { ProductItems } from "./ProductItems";
 type PickerLead = Pick<Lead, "id" | "companyName" | "category" | "subcategory" | "requirementItems">;
 
 /**
- * Sales picks the products the customer needs (from lib/categories), adds details,
+ * Sales picks the products the customer needs (from lib/categories) and their items,
  * and sends the lead to MSP TL for a quote. Used by the lead workspace and the
  * Meetings → Final Requirement tab.
  */
@@ -61,9 +61,6 @@ export function RequirementPicker({
         ? prev.filter((i) => !(i.category === category && i.name === name))
         : [...prev, { category, name }]
     );
-
-  const setDetails = (idx: number, details: string) =>
-    setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, details } : it)));
 
   const setMaterials = (idx: number, materials: RequirementMaterial[]) =>
     setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, materials } : it)));
@@ -130,7 +127,7 @@ export function RequirementPicker({
 
         {items.length > 0 && (
           <div className="space-y-2">
-            <Label>Items & details</Label>
+            <Label>Items</Label>
             {items.map((it, idx) => (
               <ProductItems
                 key={`${it.category}-${it.name}`}
@@ -140,7 +137,6 @@ export function RequirementPicker({
                   setCatalogue((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
                 }
                 onMaterialsChange={(materials) => setMaterials(idx, materials)}
-                onDetailsChange={(details) => setDetails(idx, details)}
               />
             ))}
           </div>

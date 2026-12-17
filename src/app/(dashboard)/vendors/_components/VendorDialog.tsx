@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2 } from "lucide-react";
+import { FileText, Loader2, Paperclip, Trash2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -16,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
+import { ACCEPT, AttachmentList, uploadAttachment } from "@/components/attachments/AttachmentList";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -86,9 +87,14 @@ interface VendorDialogProps {
   vendor?: Vendor | null;
 }
 
+const MAX_DOCS = 5;
+
 export function VendorDialog({ open, onClose, onSuccess, vendor }: VendorDialogProps) {
   const isEdit = !!vendor;
   const [error, setError] = useState<string | null>(null);
+  // new vendor: files picked now, uploaded once the vendor is saved
+  const [pendingDocs, setPendingDocs] = useState<File[]>([]);
+  const docInput = useRef<HTMLInputElement>(null);
 
   const {
     register,
@@ -110,6 +116,7 @@ export function VendorDialog({ open, onClose, onSuccess, vendor }: VendorDialogP
   useEffect(() => {
     if (!open) return;
     setError(null);
+    setPendingDocs([]);
     reset(
       vendor
         ? {
@@ -157,6 +164,19 @@ export function VendorDialog({ open, onClose, onSuccess, vendor }: VendorDialogP
         : await api.post("/vendors", payload);
       const saved = res.data as Vendor;
       notify.success(isEdit ? "Vendor updated" : "Vendor added", isEdit ? saved.name : `${saved.name} can now be picked when creating a PO.`);
+      // documents picked before the vendor existed go up now
+      if (!isEdit && pendingDocs.length) {
+        let failed = 0;
+        for (const f of pendingDocs) {
+          try {
+            await uploadAttachment(f, "VENDOR", saved.id);
+          } catch {
+            failed++;
+          }
+        }
+        if (failed) notify.warning(`${failed} document${failed === 1 ? "" : "s"} didn't upload`, "Open the vendor and attach them again.");
+        else notify.success(`${pendingDocs.length} document${pendingDocs.length === 1 ? "" : "s"} attached`, saved.name);
+      }
       onSuccess(saved);
       onClose();
     } catch (err: unknown) {
@@ -288,6 +308,75 @@ export function VendorDialog({ open, onClose, onSuccess, vendor }: VendorDialogP
               before it ends.
             </p>
             {fieldError(errors.creditDays?.message)}
+          </div>
+          {/* Vendor documents: GST certificate, PAN, cancelled cheque, agreement… (up to 5) */}
+          <div className="space-y-2 rounded-lg border border-border p-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <p className="text-sm font-medium">Documents</p>
+              <span className="text-xs text-muted-foreground">GST certificate, PAN, cancelled cheque, agreement · up to {MAX_DOCS}</span>
+            </div>
+            {isEdit && vendor ? (
+              <AttachmentList entityType="VENDOR" entityId={vendor.id} canUpload max={MAX_DOCS} emptyText="No documents yet." />
+            ) : (
+              <>
+                {pendingDocs.length > 0 && (
+                  <ul className="divide-y divide-border rounded-lg border border-border">
+                    {pendingDocs.map((f, i) => (
+                      <li key={`${f.name}-${i}`} className="flex items-center gap-3 px-3 py-2">
+                        <FileText className="size-4 shrink-0 text-muted-foreground" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium">{f.name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {f.size < 1024 * 1024 ? `${Math.max(1, Math.round(f.size / 1024))} KB` : `${(f.size / 1024 / 1024).toFixed(1)} MB`} · uploads when you save
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Remove ${f.name}`}
+                          onClick={() => setPendingDocs((prev) => prev.filter((_, j) => j !== i))}
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <input
+                  ref={docInput}
+                  type="file"
+                  multiple
+                  accept={ACCEPT}
+                  className="hidden"
+                  onChange={(e) => {
+                    const picked = Array.from(e.target.files ?? []);
+                    e.target.value = "";
+                    const tooBig = picked.filter((f) => f.size > 10 * 1024 * 1024);
+                    if (tooBig.length) notify.warning("File too large", `${tooBig.map((f) => f.name).join(", ")} — 10 MB at most.`);
+                    const ok = picked.filter((f) => f.size <= 10 * 1024 * 1024);
+                    const room = MAX_DOCS - pendingDocs.length;
+                    if (ok.length > room) notify.warning(`Up to ${MAX_DOCS} documents`, `Only the first ${room} were added.`);
+                    setPendingDocs((prev) => [...prev, ...ok.slice(0, room)]);
+                  }}
+                />
+                <div className="flex items-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={pendingDocs.length >= MAX_DOCS}
+                    onClick={() => docInput.current?.click()}
+                  >
+                    <Paperclip className="size-4" />
+                    Attach files
+                  </Button>
+                  <span className="text-xs text-muted-foreground">
+                    {pendingDocs.length} of {MAX_DOCS}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
           <div className="space-y-2 rounded-lg border border-border p-3">
             <p className="text-sm font-medium">

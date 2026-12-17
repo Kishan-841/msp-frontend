@@ -12,8 +12,11 @@ import {
   Building2,
   BadgeCheck,
   Loader2,
+  History,
+  Printer,
 } from "lucide-react";
 import { PillTabs, type PillTab } from "@/components/ui/tabs-pill";
+import { useTaskStore } from "@/stores/task-store";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -50,6 +53,7 @@ export default function QuotesPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const user = useAuthStore((s) => s.user);
+  const tabAlerts = useTaskStore((st) => st.tabBadges);
 
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [total, setTotal] = useState(0);
@@ -341,7 +345,14 @@ export default function QuotesPage() {
         key: "quoteNumber",
         header: "Quote #",
         cell: (q) => (
-          <span className="font-mono text-sm font-medium">{q.quoteNumber}</span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="font-mono text-sm font-medium">{q.quoteNumber}</span>
+            {(q.version ?? 1) > 1 && (
+              <span className="rounded bg-[#3B82F6]/10 px-1.5 py-px font-mono text-[11px] font-semibold text-[#2563EB] dark:text-[#60A5FA]">
+                v{q.version}
+              </span>
+            )}
+          </span>
         ),
       },
       {
@@ -392,10 +403,57 @@ export default function QuotesPage() {
       {
         key: "actions",
         header: "Actions",
-        headClassName: "w-48 text-right",
+        headClassName: "w-64 text-right",
         className: "text-right",
         cell: (q) => {
           const busy = busyId === q.id;
+          // the row's next step (Approve / Mark sent / …) plus Revise and PDF — all without opening the quote
+          const revisable =
+            canCreate &&
+            (["SUBMITTED", "APPROVED", "SENT"].includes(q.status) ||
+              (q.status === "REJECTED" && q.lead?.status === "QUOTE_REJECTED"));
+          return (
+            <div className="inline-flex items-center justify-end gap-1.5">
+              {primaryAction(q, busy)}
+              {revisable && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  title={`Change it — saves v${(q.version ?? 1) + 1} and sends it through approval again`}
+                  disabled={busy}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleEdit(q);
+                  }}
+                >
+                  <History className="size-3.5" />
+                  Revise
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                title="Quote PDF"
+                aria-label={`PDF of ${q.quoteNumber}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  window.open(`/print/quotes/${q.id}`, "_blank");
+                }}
+              >
+                <Printer className="size-4" />
+              </Button>
+            </div>
+          );
+        },
+      },
+    ],
+    // primaryAction is a plain function (new each render), so the columns follow every change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [busyId, canApprove, canCreate, canSell, router, handleApprove, handleMarkSent, handleSubmitQuote, primaryAction]
+  );
+
+  /** The row's own next step for this user, or nothing */
+  function primaryAction(q: Quote, busy: boolean) {
           const spin = (icon: React.ReactNode) => (busy ? <Loader2 className="size-3.5 animate-spin" /> : icon);
           if (q.status === "SUBMITTED" && canApprove) {
             return (
@@ -493,12 +551,8 @@ export default function QuotesPage() {
               </div>
             );
           }
-          return <span className="text-xs text-muted-foreground">—</span>;
-        },
-      },
-    ],
-    [busyId, canApprove, canCreate, canSell, router, handleApprove, handleMarkSent, handleSubmitQuote]
-  );
+          return null;
+  }
 
   const toolbar = (
     <>
@@ -547,8 +601,9 @@ export default function QuotesPage() {
                 value: "pending",
                 label: "Quote Requests",
                 count: pendingLeads?.length ?? 0,
+                alert: tabAlerts["quotes:pending"],
               },
-              { value: "done", label: "Created", count: total },
+              { value: "done", label: "Created", count: total, alert: tabAlerts["quotes:done"] },
             ] as PillTab<QuotesTab>[]
           }
           value={activeTab}

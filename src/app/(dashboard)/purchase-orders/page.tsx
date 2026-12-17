@@ -14,17 +14,23 @@ import {
 } from "@/components/ui/select";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { PillTabs, type PillTab } from "@/components/ui/tabs-pill";
+import { useTaskStore } from "@/stores/task-store";
 import api from "@/lib/axios";
 import { notify } from "@/lib/notify";
 import { canWorkLead } from "@/lib/leadAccess";
-import { formatDateIN, formatINR, formatPoStatusLabel, getPoStatusColor } from "@/lib/utils";
+import { cn, formatDateIN, formatINR, formatPoStatusLabel, getPoStatusColor } from "@/lib/utils";
 import { useDataChanged } from "@/hooks/useDataChanged";
 import { useAuthStore } from "@/stores/auth-store";
 import type { PurchaseOrder, PurchaseOrderStatus, Quote } from "@/types";
 import { PoDialog } from "./_components/PoDialog";
 
 type Tab = "ready" | "all";
-type ReadyQuote = Quote & { lead: { id: string; companyName: string; contactPerson: string } };
+type ReadyQuote = Quote & {
+  lead: { id: string; companyName: string; contactPerson: string };
+  totalLines: number; // lines on the quote
+  openLines: number; // not (fully) on a PO yet
+  purchaseOrders: { id: string; poNumber: string; status: string; vendor: { name: string } }[]; // POs already raised
+};
 
 const STATUSES: PurchaseOrderStatus[] = [
   "DRAFT",
@@ -38,6 +44,7 @@ export default function PurchaseOrdersPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const user = useAuthStore((s) => s.user);
+  const tabAlerts = useTaskStore((st) => st.tabBadges);
   const canCreate = user?.role === "MSP_TL" || user?.role === "ADMIN";
   const canConfirm = user?.role === "ACCOUNTS" || user?.role === "ADMIN";
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -169,6 +176,22 @@ export default function PurchaseOrdersPage() {
         ),
       },
       {
+        key: "lines",
+        header: "To order",
+        cell: (q) => (
+          <div className="space-y-0.5">
+            <span className="text-sm font-medium tabular-nums">
+              {q.openLines === q.totalLines ? `${q.totalLines} line${q.totalLines === 1 ? "" : "s"}` : `${q.openLines} of ${q.totalLines} lines left`}
+            </span>
+            {q.purchaseOrders.length > 0 && (
+              <p className="text-xs text-muted-foreground">
+                On {q.purchaseOrders.map((p) => `${p.poNumber} (${p.vendor?.name ?? "vendor"})`).join(", ")}
+              </p>
+            )}
+          </div>
+        ),
+      },
+      {
         key: "value",
         header: "Quote value",
         className: "text-right",
@@ -184,7 +207,7 @@ export default function PurchaseOrdersPage() {
           canCreate ? (
             <Button size="sm" onClick={() => setCreateFor(q.id)}>
               <FilePlus2 className="size-3.5" />
-              Create PO
+              {q.purchaseOrders.length ? "Vendor PO for next vendor" : "Create Vendor PO"}
             </Button>
           ) : null,
       },
@@ -207,7 +230,19 @@ export default function PurchaseOrdersPage() {
       {
         key: "vendor",
         header: "Vendor",
-        cell: (p) => <span className="text-sm">{p.vendor?.name}</span>,
+        cell: (p) => (
+          <div>
+            <span className="text-sm">{p.vendor?.name}</span>
+            {(p.vendorsOnQuote ?? 1) > 1 && (
+              <span
+                className="ml-1.5 rounded bg-[#3B82F6]/10 px-1.5 py-px text-[10px] font-medium text-[#2563EB] dark:text-[#60A5FA]"
+                title="This quote is bought from several vendors — one PO each"
+              >
+                1 of {p.vendorsOnQuote} vendors
+              </span>
+            )}
+          </div>
+        ),
       },
       {
         key: "customer",
@@ -229,6 +264,30 @@ export default function PurchaseOrdersPage() {
         className: "text-right",
         headClassName: "text-right",
         cell: (p) => <span className="tabular-nums">{formatINR(p.totalAmount)}</span>,
+      },
+      {
+        key: "margin",
+        header: "Margin",
+        className: "text-right",
+        headClassName: "text-right",
+        // selling − buying on this PO's lines, excl. GST (the API leaves it out for Sales)
+        cell: (p) =>
+          p.margin ? (
+            <span
+              className={cn(
+                "tabular-nums font-medium",
+                p.margin.margin < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"
+              )}
+              title={`Selling ${formatINR(p.margin.selling)} − buying ${formatINR(p.margin.buying)} (excl. GST)`}
+            >
+              {formatINR(p.margin.margin)}
+              {p.margin.marginPct !== null && (
+                <span className="block text-xs font-normal">{p.margin.marginPct.toFixed(1)}%</span>
+              )}
+            </span>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
       },
       {
         key: "actions",
@@ -301,8 +360,8 @@ export default function PurchaseOrdersPage() {
         <PillTabs
           tabs={
             [
-              { value: "ready", label: "Ready for PO", count: readyTotal },
-              { value: "all", label: "Purchase Orders", count: posTotal },
+              { value: "ready", label: "Ready for PO", count: readyTotal, alert: tabAlerts["po:ready"] },
+              { value: "all", label: "Purchase Orders", count: posTotal, alert: tabAlerts["po:all"] },
             ] as PillTab<Tab>[]
           }
           value={tab}

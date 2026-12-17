@@ -99,7 +99,7 @@ export function quoteNextStep(
     case "ACCEPTED":
       return ctx.hasPo
         ? { actor: "", action: "Customer accepted and the PO is created — follow it on the PO page.", mine: false, done: true }
-        : { actor: "MSP TL", action: "Create the PO to the vendor with the buying prices.", mine: isTl(viewer) };
+        : { actor: "MSP TL", action: "Create the vendor PO with the buying prices.", mine: isTl(viewer) };
     case "REJECTED":
       return { actor: "MSP TL", action: "Admin rejected this quote — create a new quote for the lead.", mine: isTl(viewer) };
     default:
@@ -184,7 +184,7 @@ export function leadNextStep(
     case "CUSTOMER_ACCEPTED":
       return ctx.poId
         ? { actor: "MSP TL", action: "Finish the PO (buying prices) and send it to Accounts.", mine: isTl(viewer), ...po }
-        : { actor: "MSP TL", action: "Create the PO to the vendor.", mine: isTl(viewer), href: "/purchase-orders?tab=ready", linkLabel: "Ready for PO" };
+        : { actor: "MSP TL", action: "Create the vendor PO.", mine: isTl(viewer), href: "/purchase-orders?tab=ready", linkLabel: "Ready for PO" };
     case "PO_PENDING_ACCOUNTS":
       return { actor: "Accounts", action: "Confirm or reject the PO.", mine: isAccounts(viewer), ...po };
     case "PO_CONFIRMED":

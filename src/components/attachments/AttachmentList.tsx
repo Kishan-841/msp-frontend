@@ -8,7 +8,7 @@ import { notify } from "@/lib/notify";
 import { useAuthStore } from "@/stores/auth-store";
 import type { Attachment, AttachmentEntityType } from "@/types";
 
-const ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.eml,.msg,.txt";
+export const ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.eml,.msg,.txt";
 
 export async function uploadAttachment(
   file: File,
@@ -46,6 +46,8 @@ interface AttachmentListProps {
   entityId: string;
   canUpload?: boolean;
   emptyText?: string;
+  /** most files this record may hold (the server enforces it too) */
+  max?: number;
 }
 
 export function AttachmentList({
@@ -53,6 +55,7 @@ export function AttachmentList({
   entityId,
   canUpload = false,
   emptyText = "No files attached.",
+  max,
 }: AttachmentListProps) {
   const user = useAuthStore((s) => s.user);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -68,27 +71,43 @@ export function AttachmentList({
     }
   }, [entityType, entityId]);
 
+  // first load (refreshes after upload / delete call fetchFiles)
   useEffect(() => {
-    fetchFiles();
-  }, [fetchFiles]);
+    let alive = true;
+    api
+      .get("/attachments", { params: { entityType, entityId } })
+      .then(({ data }) => alive && setFiles(data.data ?? []))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [entityType, entityId]);
 
+  const room = max === undefined ? Infinity : Math.max(0, max - files.length);
   const onPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const picked = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (!file) return;
-    try {
-      setUploading(true);
-      await notify.promise(uploadAttachment(file, entityType, entityId), {
-        loading: `Uploading ${file.name}…`,
-        success: `${file.name} attached`,
-        error: "Couldn't upload the file",
-      });
-      await fetchFiles();
-    } catch {
-      /* the toast already shows the reason (size / file type) */
-    } finally {
-      setUploading(false);
+    if (!picked.length) return;
+    if (picked.length > room) {
+      notify.warning(
+        `Only ${room} more file${room === 1 ? "" : "s"} can be attached`,
+        `Up to ${max} files here — the first ${room} will be uploaded.`
+      );
     }
+    setUploading(true);
+    for (const file of picked.slice(0, room)) {
+      try {
+        await notify.promise(uploadAttachment(file, entityType, entityId), {
+          loading: `Uploading ${file.name}…`,
+          success: `${file.name} attached`,
+          error: "Couldn't upload the file",
+        });
+      } catch {
+        /* the toast already shows the reason (size / file type / limit) */
+      }
+    }
+    await fetchFiles();
+    setUploading(false);
   };
 
   const remove = async (a: Attachment) => {
@@ -141,17 +160,25 @@ export function AttachmentList({
       )}
       {canUpload && (
         <>
-          <input ref={inputRef} type="file" accept={ACCEPT} className="hidden" onChange={onPick} />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={uploading}
-            onClick={() => inputRef.current?.click()}
-          >
-            {uploading ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4" />}
-            Attach file
-          </Button>
+          <input ref={inputRef} type="file" accept={ACCEPT} multiple={room > 1} className="hidden" onChange={onPick} />
+          <div className="flex items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={uploading || room <= 0}
+              onClick={() => inputRef.current?.click()}
+            >
+              {uploading ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4" />}
+              Attach file{room > 1 ? "s" : ""}
+            </Button>
+            {max !== undefined && (
+              <span className="text-xs text-muted-foreground">
+                {files.length} of {max}
+                {room <= 0 ? " — remove one to add another" : ""}
+              </span>
+            )}
+          </div>
         </>
       )}
     </div>

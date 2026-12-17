@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, Phone, PhoneOff, Clock } from "lucide-react";
 import { PillTabs, type PillTab } from "@/components/ui/tabs-pill";
+import { useTaskStore } from "@/stores/task-store";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -47,6 +48,7 @@ interface ActiveCall {
 export default function MyLeadsPage() {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
+  const tabAlerts = useTaskStore((st) => st.tabBadges);
   // Sales only see their own leads anyway; an MSP TL sees every lead, so ask for theirs
   const mine = useMemo(
     () => (user?.role === "MSP_TL" ? { assignedToId: user.id } : ({} as Record<string, string>)),
@@ -334,8 +336,8 @@ export default function MyLeadsPage() {
       <PillTabs
         tabs={
           [
-            { value: "to_call", label: "To Call", count: counts.to_call },
-            { value: "call_later", label: "Call Later", count: counts.call_later },
+            { value: "to_call", label: "To Call", count: counts.to_call, alert: tabAlerts["my-leads:to_call"] },
+            { value: "call_later", label: "Call Later", count: counts.call_later, alert: tabAlerts["my-leads:call_later"] },
           ] as PillTab<CallTab>[]
         }
         value={tab}

@@ -44,6 +44,7 @@ export function CustomerTaxDialog({
   const [gstin, setGstin] = useState("");
   const [state, setState] = useState<string | null>(null);
   const [address, setAddress] = useState("");
+  const [shipping, setShipping] = useState("");
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,12 +55,16 @@ export function CustomerTaxDialog({
     setGstin(customer.customerGstin ?? "");
     setState(customer.customerState ?? null);
     setAddress("");
+    setShipping("");
     setTouched(false);
     setError(null);
     // billing address isn't on the To-invoice row — load it so saving doesn't blank it
     api
       .get(`/leads/${customer.id}`)
-      .then(({ data }) => setAddress(data.data?.billingAddress ?? ""))
+      .then(({ data }) => {
+        setAddress(data.data?.billingAddress ?? "");
+        setShipping(data.data?.shippingAddress ?? "");
+      })
       .catch(() => {
         /* field stays empty; the lead page has it */
       });
@@ -81,6 +86,7 @@ export function CustomerTaxDialog({
         customerGstin: gstinUpper || undefined,
         customerState: effectiveState,
         billingAddress: address.trim() || undefined,
+        shippingAddress: shipping.trim() || undefined,
       });
       notify.success(
         "Customer tax details saved",
@@ -146,6 +152,23 @@ export function CustomerTaxDialog({
           <div className="space-y-1.5">
             <Label htmlFor="tax-address">Billing address</Label>
             <Textarea id="tax-address" rows={3} value={address} onChange={(e) => setAddress(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="tax-shipping">Shipping address</Label>
+              <button
+                type="button"
+                className="text-xs font-medium text-[#2563EB] hover:underline disabled:opacity-50 dark:text-[#60A5FA]"
+                disabled={!address.trim()}
+                onClick={() => {
+                  setShipping(address);
+                  setTouched(true);
+                }}
+              >
+                Same as billing
+              </button>
+            </div>
+            <Textarea id="tax-shipping" rows={2} value={shipping} onChange={(e) => setShipping(e.target.value)} />
           </div>
           {error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-center text-sm text-destructive">{error}</p>}
         </div>

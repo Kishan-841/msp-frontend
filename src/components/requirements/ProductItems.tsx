@@ -19,20 +19,18 @@ import type { Material, RequirementItem, RequirementMaterial } from "@/types";
 
 /**
  * One picked product (e.g. Firewall): pick saved catalogue items or create a new one
- * (saved for everyone), each with a quantity, plus free-text details.
+ * (saved for everyone), each with a quantity. Anything else goes in the request's notes.
  */
 export function ProductItems({
   product,
   catalogue,
   onCatalogueAdd,
   onMaterialsChange,
-  onDetailsChange,
 }: {
   product: RequirementItem;
   catalogue: Material[]; // items saved under this product
   onCatalogueAdd: (m: Material) => void;
   onMaterialsChange: (materials: RequirementMaterial[]) => void;
-  onDetailsChange: (details: string) => void;
 }) {
   const picked = product.materials ?? [];
   const available = catalogue.filter((m) => !picked.some((p) => p.materialId === m.id));
@@ -176,17 +174,6 @@ export function ProductItems({
           ))}
         </ul>
       )}
-
-      <Input
-        className="h-8"
-        placeholder={
-          product.category === "HARDWARE"
-            ? "Other details, e.g. 50 users, with installation"
-            : "Other details, e.g. 3 VMs, 500 GB storage, 1-year term"
-        }
-        value={product.details ?? ""}
-        onChange={(e) => onDetailsChange(e.target.value)}
-      />
     </div>
   );
 }

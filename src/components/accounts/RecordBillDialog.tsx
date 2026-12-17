@@ -19,7 +19,7 @@ import api from "@/lib/axios";
 import { useDiscardGuard } from "@/hooks/useDiscardGuard";
 import { notify } from "@/lib/notify";
 import { addDays, todayIST } from "@/lib/dueIn";
-import { apiErrorMessage, formatINR } from "@/lib/utils";
+import { apiErrorMessage, cn, formatINR } from "@/lib/utils";
 import { uploadAttachment } from "@/components/attachments/AttachmentList";
 import type { ReadyToBill } from "@/types";
 
@@ -41,6 +41,8 @@ export function RecordBillDialog({
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [qty, setQty] = useState<number[]>([]);
+  // the rate the vendor actually billed — the PO's buying rate unless the vendor charged differently
+  const [rates, setRates] = useState<number[]>([]);
   const [vendorNo, setVendorNo] = useState("");
   const [invoiceDate, setInvoiceDate] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -53,6 +55,7 @@ export function RecordBillDialog({
   useEffect(() => {
     if (!po) return;
     setQty(po.remaining);
+    setRates(po.lines.map((l) => l.rate));
     const today = todayIST();
     setInvoiceDate(today);
     // due = invoice date + the vendor's credit period (30 days if none is set)
@@ -68,10 +71,17 @@ export function RecordBillDialog({
   if (!po) return null;
   const credit = po.vendor.creditDays ?? 30;
 
+  const rateOf = (i: number) => Number(rates[i] ?? po.lines[i].rate) || 0;
   const lines = po.lines.map((l, i) => {
-    const taxable = round2((Number(qty[i]) || 0) * l.rate);
+    const taxable = round2((Number(qty[i]) || 0) * rateOf(i));
     return { taxable, gst: round2((taxable * l.gstPercent) / 100) };
   });
+  // billed above the PO's buying rate (on a line being billed now) → Admin approves first
+  const above = po.lines
+    .map((l, i) => ({ l, i, diff: rateOf(i) - l.rate }))
+    .filter((x) => (Number(qty[x.i]) || 0) > 0 && x.diff > 0.005);
+  const extra = round2(above.reduce((a, x) => a + x.diff * (Number(qty[x.i]) || 0), 0));
+  const needsApproval = above.length > 0;
   const subtotal = round2(lines.reduce((a, l) => a + l.taxable, 0));
   const gst = round2(lines.reduce((a, l) => a + l.gst, 0));
 
@@ -85,14 +95,23 @@ export function RecordBillDialog({
         invoiceDate,
         dueDate: dueDate || undefined,
         notes: notes.trim() || undefined,
-        lines: qty.map((q, lineIndex) => ({ lineIndex, quantity: Number(q) || 0 })).filter((l) => l.quantity > 0),
+        lines: qty
+          .map((q, lineIndex) => ({ lineIndex, quantity: Number(q) || 0, rate: rateOf(lineIndex) }))
+          .filter((l) => l.quantity > 0),
       });
-      const bill = data.data as { id: string; billNumber: string; totalAmount: number };
-      notify.action(
-        `Vendor invoice ${bill.billNumber} recorded`,
-        `${formatINR(bill.totalAmount)} payable to ${po.vendor.name} for ${po.poNumber} — pay it from Vendors → Bills when due.`,
-        { label: "Open vendor invoices", onClick: () => router.push("/accounts?side=vendors&view=bills") }
-      );
+      const bill = data.data as { id: string; billNumber: string; totalAmount: number; approvalStatus?: string };
+      if (bill.approvalStatus === "PENDING") {
+        notify.warning(
+          `Vendor invoice ${bill.billNumber} sent for approval`,
+          `Billed ${formatINR(extra)} above the PO rate — Admin approves it before it can be paid.`
+        );
+      } else {
+        notify.action(
+          `Vendor invoice ${bill.billNumber} recorded`,
+          `${formatINR(bill.totalAmount)} payable to ${po.vendor.name} for ${po.poNumber} — pay it from Vendors → Bills when due.`,
+          { label: "Open vendor invoices", onClick: () => router.push("/accounts?side=vendors&view=bills") }
+        );
+      }
       if (file) {
         // the bill exists either way — a failed upload only needs the file attached again
         await notify
@@ -118,8 +137,9 @@ export function RecordBillDialog({
         <DialogHeader>
           <DialogTitle>Vendor invoice · {po.vendor.name}</DialogTitle>
           <DialogDescription>
-            {po.poNumber} — PO buying rates ({po.gstType === "INTRA" ? "CGST + SGST" : "IGST"}). We number it
-            automatically; set a quantity to 0 if the vendor hasn&apos;t billed that line yet.
+            {po.poNumber} ({po.gstType === "INTRA" ? "CGST + SGST" : "IGST"}). Rates start at the PO&apos;s buying rates —
+            change one if the vendor billed differently: lower is recorded straight away, higher needs Admin approval.
+            We number it automatically; set a quantity to 0 if the vendor hasn&apos;t billed that line yet.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -128,7 +148,7 @@ export function RecordBillDialog({
               <thead>
                 <tr className="border-b border-border bg-muted/40 text-[11px] uppercase text-muted-foreground">
                   <th className="px-3 py-2 text-left font-medium">Line</th>
-                  <th className="px-3 py-2 text-right font-medium">Rate</th>
+                  <th className="w-36 px-3 py-2 text-right font-medium">Billed rate (excl. GST)</th>
                   <th className="px-3 py-2 text-right font-medium">Left</th>
                   <th className="w-28 px-3 py-2 text-right font-medium">Billed now</th>
                   <th className="px-3 py-2 text-right font-medium">Amount</th>
@@ -138,7 +158,34 @@ export function RecordBillDialog({
                 {po.lines.map((l, i) => (
                   <tr key={i} className={po.remaining[i] <= 0 ? "opacity-50" : ""}>
                     <td className="px-3 py-2">{l.description}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{formatINR(l.rate)}</td>
+                    <td className="px-3 py-2">
+                      <Input
+                        type="number"
+                        min={0}
+                        step="any"
+                        disabled={po.remaining[i] <= 0}
+                        aria-label={`Rate the vendor billed for ${l.description}`}
+                        className={cn(
+                          "text-right tabular-nums",
+                          rateOf(i) > l.rate + 0.005 && "border-amber-500 bg-amber-500/10 text-amber-900 dark:text-amber-200",
+                          rateOf(i) < l.rate - 0.005 && "border-emerald-500/60 bg-emerald-500/5"
+                        )}
+                        value={rates[i] ?? l.rate}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => setRates((prev) => prev.map((r, j) => (j === i ? Number(e.target.value) : r)))}
+                      />
+                      {Math.abs(rateOf(i) - l.rate) > 0.005 && (
+                        <p
+                          className={cn(
+                            "mt-0.5 text-right text-[11px]",
+                            rateOf(i) > l.rate ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300"
+                          )}
+                        >
+                          PO {formatINR(l.rate)} · {rateOf(i) > l.rate ? "+" : "−"}
+                          {formatINR(Math.abs(rateOf(i) - l.rate))}
+                        </p>
+                      )}
+                    </td>
                     <td className="px-3 py-2 text-right tabular-nums">
                       {po.remaining[i]} {l.unit}
                     </td>
@@ -233,13 +280,19 @@ export function RecordBillDialog({
           </div>
           {error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-center text-sm text-destructive">{error}</p>}
         </div>
+        {needsApproval && (
+          <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
+            Billed <b>{formatINR(extra)}</b> above the PO rate on {above.length} line{above.length === 1 ? "" : "s"} (excl. GST).
+            It&apos;s recorded now, but <b>Admin approves it before it can be paid</b>.
+          </p>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={guard.requestClose} disabled={saving}>
             Cancel
           </Button>
           <Button onClick={save} disabled={saving || subtotal <= 0}>
             {saving ? <Loader2 className="size-4 animate-spin" /> : <Receipt className="size-4" />}
-            Record Vendor Invoice
+            {needsApproval ? "Record & send for approval" : "Record Vendor Invoice"}
           </Button>
         </DialogFooter>
       </DialogContent>

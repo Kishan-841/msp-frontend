@@ -3,11 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, FileWarning, Receipt, Wallet } from "lucide-react";
+import { AlertTriangle, FileText, FileWarning, Receipt, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { notify } from "@/lib/notify";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { PillTabs, type PillTab } from "@/components/ui/tabs-pill";
+import { useTaskStore } from "@/stores/task-store";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuthStore } from "@/stores/auth-store";
 import api from "@/lib/axios";
@@ -46,6 +48,7 @@ export function CustomerTab({
   refreshKey: number;
 }) {
   const router = useRouter();
+  const tabAlerts = useTaskStore((st) => st.tabBadges);
   const role = useAuthStore((s) => s.user?.role);
   const view: View = VIEWS.includes(viewParam as View) ? (viewParam as View) : "ready";
   const [raising, setRaising] = useState<ReadyToInvoice | null>(null);
@@ -122,20 +125,36 @@ export function CustomerTab({
       {
         key: "actions",
         header: "Actions",
-        headClassName: "w-48 text-right",
+        headClassName: "w-72 text-right",
         className: "text-right",
-        cell: (d) =>
-          !canWrite ? null : d.lead.customerState ? (
-            <Button size="sm" onClick={() => setRaising(d)}>
-              <Receipt className="size-3.5" />
-              Raise Invoice
+        cell: (d) => (
+          <div className="inline-flex items-center justify-end gap-1.5">
+            {/* the accepted quote (latest version) titled PROFORMA INVOICE — for the customer to see; nothing is booked */}
+            <Button
+              size="sm"
+              variant="outline"
+              title="Proforma invoice from the accepted quote — nothing is recorded"
+              onClick={() => {
+                window.open(`/print/proforma/${d.id}`, "_blank");
+                notify.info("Opening the proforma invoice", "Use Print → Save as PDF to send it to the customer.");
+              }}
+            >
+              <FileText className="size-3.5" />
+              Proforma
             </Button>
-          ) : (
-            <Button size="sm" variant="outline" onClick={() => setFixingTax(d.lead)}>
-              <FileWarning className="size-3.5" />
-              Add customer GSTIN / state
-            </Button>
-          ),
+            {!canWrite ? null : d.lead.customerState ? (
+              <Button size="sm" onClick={() => setRaising(d)}>
+                <Receipt className="size-3.5" />
+                Raise Invoice
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => setFixingTax(d.lead)}>
+                <FileWarning className="size-3.5" />
+                Add customer GSTIN / state
+              </Button>
+            )}
+          </div>
+        ),
       },
     ],
     [canWrite]
@@ -220,7 +239,7 @@ export function CustomerTab({
     <div className="space-y-4">
       <PillTabs
         tabs={[
-          { value: "ready", label: "To invoice", count: readyCount },
+          { value: "ready", label: "To invoice", count: readyCount, alert: tabAlerts["accounts:customers:ready"] },
           { value: "invoices", label: "Unpaid invoices", count: unpaidCount },
           { value: "receipts", label: "Receipts" },
           { value: "balances", label: "Balances" },

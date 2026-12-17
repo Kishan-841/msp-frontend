@@ -53,7 +53,7 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid max-h-[90dvh] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "fixed top-1/2 left-1/2 z-50 grid has-[[data-slot=dialog-footer]]:pb-0 max-h-[90dvh] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
         {...props}
@@ -90,10 +90,20 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+// The dialog body scrolls (DialogContent caps its height); the footer stays pinned to the bottom
+// above the scrolling content, so the action buttons are always visible. Its background is
+// opaque (popover colour + a muted tint) even when a dialog passes a translucent bg class.
+const FOOTER_BG: React.CSSProperties = {
+  backgroundColor: "var(--popover)",
+  backgroundImage:
+    "linear-gradient(color-mix(in oklab, var(--muted) 50%, transparent), color-mix(in oklab, var(--muted) 50%, transparent))",
+}
+
 function DialogFooter({
   className,
   showCloseButton = false,
   children,
+  style,
   ...props
 }: React.ComponentProps<"div"> & {
   showCloseButton?: boolean
@@ -103,8 +113,12 @@ function DialogFooter({
       data-slot="dialog-footer"
       className={cn(
         "-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end",
-        className
+        className,
+        // always last, so no dialog's className can undo it. No negative bottom margin: the
+        // content drops its bottom padding instead (see DialogContent), so the footer sits flush
+        "sticky bottom-0 z-20 mb-0"
       )}
+      style={{ ...FOOTER_BG, ...style }}
       {...props}
     >
       {children}

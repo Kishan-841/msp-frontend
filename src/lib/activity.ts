@@ -129,6 +129,7 @@ const RULES: Rule[] = [
 
   // ── Quote ───────────────────────────────────────────────────────────────
   [/^Quote (\S+) created$/i, (m) => ({ icon: FileText, tone: TONE.indigo, title: "Quote prepared", details: [m[1]] })],
+  [/^Quote (\S+) revised to (v\d+)$/i, (m) => ({ icon: FileText, tone: TONE.amber, title: "Quote revised", details: [m[1], m[2]] })],
   [/^Quote (\S+) submitted for approval$/i, (m) => ({
     icon: Send, tone: TONE.purple, title: "Quote sent to Admin for approval", details: [m[1]],
   })],
@@ -153,6 +154,13 @@ const RULES: Rule[] = [
   })],
 
   // ── Purchase order (vendor) ─────────────────────────────────────────────
+  [/^Vendor invoice (\S+) (approved|rejected) \(above PO rate\)$/i, (m) => ({
+    icon: Receipt,
+    tone: m[2].toLowerCase() === "approved" ? TONE.green : TONE.red,
+    title: m[2].toLowerCase() === "approved" ? "Vendor invoice above PO rate approved" : "Vendor invoice above PO rate rejected",
+    details: [m[1]],
+  })],
+  [/^PO (\S+) deleted$/i, (m) => ({ icon: Truck, tone: TONE.red, title: "PO deleted — its lines are back to order", details: [m[1]] })],
   [/^PO (\S+) drafted for (.+)$/i, (m) => ({
     icon: ShoppingCart, tone: TONE.amber, title: `Purchase order prepared for ${m[2].trim()}`, details: [m[1]],
   })],

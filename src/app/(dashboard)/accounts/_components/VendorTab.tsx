@@ -2,11 +2,12 @@
 
 import { useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Pencil, Receipt, Wallet } from "lucide-react";
+import { CheckCircle2, Loader2, Pencil, Receipt, Wallet, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { PillTabs, type PillTab } from "@/components/ui/tabs-pill";
+import { useTaskStore } from "@/stores/task-store";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn, formatDateIN, formatINR, formatPaymentStatus, getPaymentStatusColor } from "@/lib/utils";
 import { DUE_TONE_CLASS, daysUntil, dueLabel } from "@/lib/dueIn";
@@ -15,17 +16,25 @@ import { RecordBillDialog } from "@/components/accounts/RecordBillDialog";
 import { PaymentDialog } from "@/components/accounts/PaymentDialog";
 import type { PaymentStatus, PurchaseInvoice, ReadyToBill } from "@/types";
 import { BalancesTable, PaymentsTable } from "./shared";
+import { useAuthStore } from "@/stores/auth-store";
+import api from "@/lib/axios";
+import { notify } from "@/lib/notify";
+import { apiErrorMessage } from "@/lib/utils";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
 import { usePagedCount, usePagedList } from "./usePagedList";
 
 const VIEWS = ["ready", "bills", "payments", "balances"] as const;
 type View = (typeof VIEWS)[number];
-type StatusFilter = PaymentStatus | "OVERDUE" | "DUE_SOON" | "ALL";
+type StatusFilter = PaymentStatus | "OVERDUE" | "DUE_SOON" | "AWAITING_APPROVAL" | "ALL";
 const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   { value: "ALL", label: "All statuses" },
   { value: "UNPAID", label: "Unpaid" },
   { value: "PARTIALLY_PAID", label: "Partly paid" },
   { value: "PAID", label: "Paid" },
-  { value: "DUE_SOON", label: "Due within 10 days" },
+  { value: "DUE_SOON", label: "Due in 10 days or overdue" },
+  { value: "AWAITING_APPROVAL", label: "Awaiting approval" },
   { value: "OVERDUE", label: "Overdue" },
 ];
 
@@ -45,6 +54,7 @@ export function VendorTab({
   refreshKey: number;
 }) {
   const router = useRouter();
+  const tabAlerts = useTaskStore((st) => st.tabBadges);
   const view: View = VIEWS.includes(viewParam as View) ? (viewParam as View) : "ready";
   // ?status=DUE_SOON / OVERDUE opens the list already filtered (links from the dashboard and to-dos)
   const searchParams = useSearchParams();
@@ -55,6 +65,27 @@ export function VendorTab({
   const [recording, setRecording] = useState<ReadyToBill | null>(null);
   const [editing, setEditing] = useState<PurchaseInvoice | null>(null);
   const [paying, setPaying] = useState<PurchaseInvoice | null>(null);
+  // Admin: vendor invoices billed above the PO rate
+  const isAdmin = useAuthStore((st) => st.user?.role === "ADMIN");
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<PurchaseInvoice | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [rejectError, setRejectError] = useState<string | null>(null);
+  const decide = async (b: PurchaseInvoice, approve: boolean, reason?: string) => {
+    setDeciding(b.id);
+    try {
+      await api.patch(`/purchase-invoices/${b.id}/${approve ? "approve" : "reject"}`, approve ? {} : { reason });
+      if (approve) notify.success(`${b.billNumber} approved`, "Accounts can pay it now.");
+      else notify.warning(`${b.billNumber} rejected`, "Accounts will ask the vendor for a corrected invoice.");
+      setRejecting(null);
+      setLocalKey((k) => k + 1);
+    } catch (err) {
+      if (approve) notify.apiError(err, "Couldn't approve the vendor invoice");
+      else setRejectError(apiErrorMessage(err, "Couldn't reject the vendor invoice"));
+    } finally {
+      setDeciding(null);
+    }
+  };
   const [localKey, setLocalKey] = useState(0);
   const rk = refreshKey + localKey;
 
@@ -121,11 +152,33 @@ export function VendorTab({
       {
         key: "status",
         header: "Status",
-        cell: (b) => (
-          <Badge variant="secondary" className={getPaymentStatusColor(b.paymentStatus)}>
-            {formatPaymentStatus(b.paymentStatus)}
-          </Badge>
-        ),
+        cell: (b) =>
+          b.approvalStatus === "PENDING" ? (
+            <Badge
+              variant="secondary"
+              className="bg-amber-500/15 text-amber-800 dark:text-amber-300"
+              title="Billed above the PO rate — Admin approves before it can be paid"
+            >
+              Awaiting approval
+            </Badge>
+          ) : b.approvalStatus === "REJECTED" ? (
+            <Badge
+              variant="secondary"
+              className="bg-rose-500/15 text-rose-700 dark:text-rose-300"
+              title={b.approvalNote ?? "Rejected by Admin"}
+            >
+              Rejected
+            </Badge>
+          ) : (
+            <div className="space-y-0.5">
+              <Badge variant="secondary" className={getPaymentStatusColor(b.paymentStatus)}>
+                {formatPaymentStatus(b.paymentStatus)}
+              </Badge>
+              {b.approvalStatus === "APPROVED" && (
+                <span className="block text-[11px] text-muted-foreground">above PO rate · approved</span>
+              )}
+            </div>
+          ),
       },
       {
         key: "total",
@@ -146,23 +199,51 @@ export function VendorTab({
         header: "",
         headClassName: "w-40 text-right",
         className: "text-right",
-        cell: (b) =>
-          canWrite ? (
-            <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
+        cell: (b) => (
+          <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
+            {/* above the PO rate: Admin decides here */}
+            {isAdmin && b.approvalStatus === "PENDING" && (
+              <>
+                <Button size="sm" disabled={deciding === b.id} onClick={() => decide(b, true)}>
+                  {deciding === b.id ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle2 className="size-3.5" />}
+                  Approve
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-500/30 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                  disabled={deciding === b.id}
+                  onClick={() => {
+                    setRejectReason("");
+                    setRejectError(null);
+                    setRejecting(b);
+                  }}
+                >
+                  <XCircle className="size-3.5" />
+                  Reject
+                </Button>
+              </>
+            )}
+            {canWrite && (
               <Button size="icon-sm" variant="outline" aria-label="Vendor invoice details" title="Vendor invoice details" onClick={() => setEditing(b)}>
                 <Pencil className="size-4" />
               </Button>
-              {(b.outstanding ?? 0) > 0 && (
+            )}
+            {canWrite &&
+              (b.outstanding ?? 0) > 0 &&
+              (b.approvalStatus === "PENDING" ? (
+                <span className="self-center text-xs text-muted-foreground">Pay after approval</span>
+              ) : b.approvalStatus === "REJECTED" ? null : (
                 <Button size="sm" onClick={() => setPaying(b)}>
                   <Wallet className="size-3.5" />
                   Pay
                 </Button>
-              )}
-            </div>
-          ) : null,
+              ))}
+          </div>
+        ),
       },
     ],
-    [canWrite, today]
+    [canWrite, today, isAdmin, deciding]
   );
 
   const refresh = () => setLocalKey((k) => k + 1);
@@ -225,8 +306,8 @@ export function VendorTab({
     <div className="space-y-4">
       <PillTabs
         tabs={[
-          { value: "ready", label: "Awaiting vendor invoice", count: readyCount },
-          { value: "bills", label: "Vendor invoices to pay", count: unpaidCount },
+          { value: "ready", label: "Awaiting vendor invoice", count: readyCount, alert: tabAlerts["accounts:vendors:ready"] },
+          { value: "bills", label: "Vendor invoices to pay", count: unpaidCount, alert: tabAlerts["accounts:vendors:bills"] },
           { value: "payments", label: "Payments" },
           { value: "balances", label: "Balances" },
         ] as PillTab<View>[]}
@@ -309,6 +390,46 @@ export function VendorTab({
           onViewChange("bills"); // straight to the new vendor invoice, where Pay is
         }}
       />
+      <Dialog
+        open={!!rejecting}
+        onOpenChange={(v) => {
+          if (!v && !deciding) setRejecting(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reject {rejecting?.billNumber}?</DialogTitle>
+            <DialogDescription>
+              The vendor billed above the PO rate. Accounts is told why and asks the vendor for a corrected invoice; this
+              one can&apos;t be paid.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="bill-reject">Reason</Label>
+            <Textarea
+              id="bill-reject"
+              rows={3}
+              placeholder="e.g. Rate agreed on the PO was ₹4,000 — ask for a revised invoice"
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+            />
+            {rejectError && <p className="text-sm text-destructive">{rejectError}</p>}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRejecting(null)} disabled={!!deciding}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={!!deciding || !rejectReason.trim()}
+              onClick={() => rejecting && decide(rejecting, false, rejectReason.trim())}
+            >
+              {deciding ? <Loader2 className="size-4 animate-spin" /> : <XCircle className="size-4" />}
+              Reject invoice
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {paying && (
         <PaymentDialog
           open

@@ -125,6 +125,28 @@ function costOf(reqs: DraftRequirement[]) {
   return { buying, margin, marginPct: sellingCosted > 0 ? (margin / sellingCosted) * 100 : null, missingCost: missing };
 }
 
+/** A comparable form of the quote's content (what gets saved), to tell whether anything changed */
+function fingerprint(reqs: DraftRequirement[], notes: string) {
+  const n = (v: unknown) => Number(v) || 0;
+  return JSON.stringify({
+    notes: notes.trim(),
+    reqs: reqs.map((r) => ({
+      name: r.name.trim(),
+      items: r.items.map((it) => [
+        it.make.trim(),
+        it.description.trim(),
+        it.hsnCode.trim(),
+        n(it.quantity),
+        it.unit.trim(),
+        n(it.unitPrice),
+        n(it.gstPercent),
+        n(it.buyingPrice),
+      ]),
+      services: r.services.map((sv) => [sv.description.trim(), n(sv.price), n(sv.gstPercent), n(sv.buyingPrice)]),
+    })),
+  });
+}
+
 /** Selling below cost — highlight the rate */
 const belowCost = (sell: number, buy: number) => (Number(buy) || 0) > 0 && (Number(sell) || 0) < (Number(buy) || 0);
 
@@ -172,6 +194,17 @@ export function QuoteDialog({
   preselectedLeadId,
 }: QuoteDialogProps) {
   const isEdit = !!quote;
+  // revising a quote that already left draft makes the next version and needs approval again
+  const revising = !!quote && quote.status !== "DRAFT";
+  const nextVersion = (quote?.version ?? 1) + (revising ? 1 : 0);
+  // what the quote looked like when opened — a revision only exists once something differs
+  const [baseline, setBaseline] = useState<string | null>(null);
+  const WAS: Record<string, string> = {
+    SUBMITTED: "waiting for approval",
+    APPROVED: "approved",
+    REJECTED: "rejected",
+    SENT: "already sent to the customer",
+  };
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
   const [lead, setLead] = useState<Lead | null>(null);
@@ -233,7 +266,7 @@ export function QuoteDialog({
     else setLead(null);
 
     if (quote) {
-      setRequirements(
+      const loaded: DraftRequirement[] =
         (quote.items ?? []).map((r) => ({
           name: r.name,
           items: r.items.map((it) => ({
@@ -252,12 +285,14 @@ export function QuoteDialog({
             gstPercent: sv.gstPercent,
             buyingPrice: sv.buyingPrice ?? 0,
           })),
-        }))
-      );
+        }));
+      setRequirements(loaded);
       setNotes(quote.notes ?? "");
+      setBaseline(fingerprint(loaded, quote.notes ?? ""));
     } else {
       setRequirements([emptyRequirement()]);
       setNotes("");
+      setBaseline(null);
     }
   }, [open, leadId, quote, fetchLead]);
 
@@ -293,6 +328,7 @@ export function QuoteDialog({
     );
 
   const totals = totalsFor(requirements);
+  const changed = baseline === null || fingerprint(requirements, notes) !== baseline;
 
   const save = async (mode: "draft" | "submit") => {
     if (!leadId) {
@@ -358,7 +394,12 @@ export function QuoteDialog({
       onClose();
       const total = formatINR(totals.total);
       if (mode === "submit") {
-        notify.success("Quote sent for approval", `${quoteNumber} (${total}) — Admin will approve or reject it.`);
+        notify.success(
+          revising ? `Quote v${nextVersion} sent for approval` : "Quote sent for approval",
+          `${quoteNumber} (${total}) — Admin will approve or reject it.`
+        );
+      } else if (revising) {
+        notify.success(`Saved as v${nextVersion}`, `${quoteNumber} is a draft again — submit it for approval when it's ready.`);
       } else if (isEdit) {
         notify.success("Quote updated", `${quoteNumber} — still a draft. Submit it for approval when it's ready.`);
       } else {
@@ -386,11 +427,35 @@ export function QuoteDialog({
     <Dialog open={open} onOpenChange={(val) => !val && !busy && guard.requestClose()}>
       <DialogContent className="flex max-h-[90vh] flex-col gap-0 p-0 sm:max-w-5xl">
         <DialogHeader className="border-b border-border px-6 pt-5 pb-4">
-          <DialogTitle>{isEdit ? "Edit Quote" : "Build Quote"}</DialogTitle>
+          <DialogTitle>
+            {revising
+              ? changed
+                ? `Revise ${quote?.quoteNumber} → v${nextVersion}`
+                : `Revise ${quote?.quoteNumber} · v${quote?.version ?? 1}`
+              : isEdit
+                ? `Edit Quote · v${quote?.version ?? 1}`
+                : "Build Quote"}
+          </DialogTitle>
           <DialogDescription>
             Add each requirement with its items and services. Prices are without
             GST — GST is added per line.
           </DialogDescription>
+          {revising && quote && (
+            <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+              {changed ? (
+                <>
+                  This quote is {WAS[quote.status] ?? quote.status.toLowerCase()}. Saving creates <b>v{nextVersion}</b>{" "}
+                  (v{quote.version ?? 1} stays in the history) and the quote goes back to draft — it needs Admin approval again
+                  {quote.status === "SENT" || quote.status === "APPROVED" ? ", then Sales sends the new version to the customer" : ""}.
+                </>
+              ) : (
+                <>
+                  This quote is {WAS[quote.status] ?? quote.status.toLowerCase()}. Change any line, price or note and it
+                  will be saved as <b>v{nextVersion}</b> — v{quote.version ?? 1} stays in the history.
+                </>
+              )}
+            </p>
+          )}
         </DialogHeader>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
@@ -479,7 +544,7 @@ export function QuoteDialog({
                           <span>Qty</span>
                           <span>Unit</span>
                           <span title="What we expect to pay per unit, excl. GST — internal, never shown to the customer">
-                            Buying rate
+                            Buying rate (excl. GST)
                           </span>
                           <span>Selling rate (excl. GST)</span>
                           <span>GST %</span>
@@ -600,7 +665,7 @@ export function QuoteDialog({
                     <div className="space-y-1.5">
                       <div className={cn(SERVICE_GRID, "gap-2 px-1 text-[11px] font-medium text-muted-foreground")}>
                         <span>Description (incl. provider)</span>
-                        <span title="What we expect to pay, excl. GST — internal, never shown to the customer">Buying price</span>
+                        <span title="What we expect to pay, excl. GST — internal, never shown to the customer">Buying price (excl. GST)</span>
                         <span>Selling price (excl. GST)</span>
                         <span>GST %</span>
                         <span className="text-right">Amount</span>
@@ -781,22 +846,22 @@ export function QuoteDialog({
               type="button"
               variant="outline"
               onClick={() => save("draft")}
-              disabled={busy || !leadId}
+              disabled={busy || !leadId || (revising && !changed)}
             >
               {submitting === "draft" ? (
                 <Loader2 className="size-4 animate-spin" />
               ) : (
                 <Save className="size-4" />
               )}
-              Save Draft
+              {revising ? (changed ? `Save as v${nextVersion}` : "No changes yet") : "Save Draft"}
             </Button>
-            <Button type="button" onClick={() => save("submit")} disabled={busy || !leadId}>
+            <Button type="button" onClick={() => save("submit")} disabled={busy || !leadId || (revising && !changed)}>
               {submitting === "submit" ? (
                 <Loader2 className="size-4 animate-spin" />
               ) : (
                 <Send className="size-4" />
               )}
-              Submit for Approval
+              {revising ? (changed ? `Save v${nextVersion} & submit` : "Submit for Approval") : "Submit for Approval"}
             </Button>
           </div>
         </DialogFooter>

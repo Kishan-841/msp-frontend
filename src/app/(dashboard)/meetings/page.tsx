@@ -17,6 +17,7 @@ import {
   type DataTableColumn,
 } from "@/components/ui/data-table";
 import { PillTabs, type PillTab } from "@/components/ui/tabs-pill";
+import { useTaskStore } from "@/stores/task-store";
 import api from "@/lib/axios";
 import { notify } from "@/lib/notify";
 import { useDataChanged } from "@/hooks/useDataChanged";
@@ -42,6 +43,7 @@ export default function MeetingsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const user = useAuthStore((s) => s.user);
+  const tabAlerts = useTaskStore((st) => st.tabBadges);
 
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [loading, setLoading] = useState(true);
@@ -151,9 +153,9 @@ export default function MeetingsPage() {
   const tabs: PillTab<MeetingTab>[] = [
     { value: "today", label: "Today", count: counts.today },
     { value: "upcoming", label: "Upcoming", count: counts.upcoming },
-    { value: "overdue", label: "Overdue", count: counts.overdue },
+    { value: "overdue", label: "Overdue", count: counts.overdue, alert: tabAlerts["meetings:overdue"] },
     { value: "all", label: "All", count: counts.all },
-    { value: "requirement", label: "Final Requirement", count: reqTotal },
+    { value: "requirement", label: "Final Requirement", count: reqTotal, alert: tabAlerts["meetings:requirement"] },
   ];
 
   const requirementColumns: DataTableColumn<Lead>[] = useMemo(

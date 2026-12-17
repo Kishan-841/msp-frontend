@@ -68,7 +68,7 @@ const ACTION: Record<string, string> = {
   notAssigned: "Assign",
   quoteNotBuilt: "Build quote",
   draftNotSubmitted: "Finish quote",
-  acceptedNoPo: "Create PO",
+  acceptedNoPo: "Create Vendor PO",
   poNotFinished: "Finish PO",
   poToConfirm: "Review PO",
   noVendorInvoice: "Record invoice",

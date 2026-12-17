@@ -151,7 +151,7 @@ function stageForStatus(status: LeadStatus): StageInfo {
       };
     case "CUSTOMER_ACCEPTED":
       return {
-        label: "Create PO",
+        label: "Create Vendor PO",
         icon: FileCheck,
         tint:
           "bg-lime-50 text-lime-700 ring-lime-200 dark:bg-lime-500/10 dark:text-lime-300 dark:ring-lime-500/30",
@@ -607,7 +607,7 @@ export default function LeadsPage() {
           <SelectItem value="send">Send</SelectItem>
           <SelectItem value="requote">Re-quote</SelectItem>
           <SelectItem value="awaiting_acceptance">Awaiting Acceptance</SelectItem>
-          <SelectItem value="create_po">Create PO</SelectItem>
+          <SelectItem value="create_po">Create Vendor PO</SelectItem>
           <SelectItem value="po_accounts">Accounts Check</SelectItem>
           <SelectItem value="po_send">Send PO</SelectItem>
           <SelectItem value="invoicing">Invoicing</SelectItem>

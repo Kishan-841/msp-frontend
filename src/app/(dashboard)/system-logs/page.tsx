@@ -23,6 +23,8 @@ import {
   Trash2,
   X,
   type LucideIcon,
+  Mail,
+  AlertTriangle,
 } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -88,6 +90,9 @@ const CATEGORIES: [string, string][] = [
   ["MATERIAL", "Materials"],
   ["SETTINGS", "Settings"],
   ["FILE", "Files"],
+  ["EMAIL", "Emails sent"],
+  ["EXPORT", "Downloads & exports"],
+  ["API", "Failed / blocked actions"],
 ];
 
 const ACTIONS: Record<string, { label: string; verb: string; icon: LucideIcon; tone: string }> = {
@@ -99,6 +104,11 @@ const ACTIONS: Record<string, { label: string; verb: string; icon: LucideIcon; t
   LOGIN_FAILED: { label: "Failed sign-in", verb: "failed to sign in", icon: KeyRound, tone: "bg-amber-500/10 text-amber-800 dark:text-amber-300" },
   LOGIN_BLOCKED: { label: "Sign-in blocked", verb: "was blocked from signing in", icon: Ban, tone: "bg-rose-500/10 text-rose-700 dark:text-rose-300" },
   SESSION_REVOKED: { label: "Session ended", verb: "had a session ended", icon: ShieldAlert, tone: "bg-rose-500/10 text-rose-700 dark:text-rose-300" },
+  EMAIL_SENT: { label: "Emailed", verb: "emailed", icon: Mail, tone: "bg-sky-500/10 text-sky-700 dark:text-sky-300" },
+  EXPORT: { label: "Exported", verb: "exported", icon: Download, tone: "bg-violet-500/10 text-violet-700 dark:text-violet-300" },
+  DOWNLOAD: { label: "Downloaded", verb: "downloaded", icon: Download, tone: "bg-violet-500/10 text-violet-700 dark:text-violet-300" },
+  FAILED: { label: "Failed", verb: "tried, but it failed —", icon: AlertTriangle, tone: "bg-amber-500/10 text-amber-800 dark:text-amber-300" },
+  BLOCKED: { label: "Blocked", verb: "was blocked —", icon: Ban, tone: "bg-rose-500/10 text-rose-700 dark:text-rose-300" },
 };
 const actionMeta = (a: string) => ACTIONS[a] ?? { label: a, verb: a.toLowerCase(), icon: ScrollText, tone: "bg-muted text-muted-foreground" };
 
@@ -119,6 +129,8 @@ const RECORD: Record<string, string> = {
   CompanySettings: "company settings",
   IntegrationClient: "integration key",
   Attachment: "file",
+  QuoteVersion: "quote version",
+  IntegrationRemovedLead: "removed API lead",
 };
 
 /** Where a record opens (only while it exists) */
@@ -656,7 +668,11 @@ function changeSummary(e: LogEntry, max = 2) {
 
 function details(e: LogEntry) {
   const reason = typeof e.meta?.reason === "string" ? e.meta.reason : null;
+  const m = e.meta ?? {};
   if (e.category === "AUTH") return reason ?? "—";
+  if (e.category === "EMAIL") return `To ${m.to ?? "—"}${m.delivered === false ? " · not delivered (email not set up)" : ""}`;
+  if (e.category === "EXPORT") return String(m.file ?? m.request ?? "—");
+  if (e.category === "API") return `${m.request ?? ""} → ${m.status ?? ""}${reason ? ` · ${reason}` : ""}`;
   if (e.action === "UPDATE") {
     const { parts, more } = changeSummary(e);
     return [...parts, more ? `+${more} more` : null].filter(Boolean).join(" · ");
@@ -727,6 +743,10 @@ function LogRow({ entry: e, active, onOpen }: { entry: LogEntry; active: boolean
       <td className="px-3 py-3">
         {e.category === "AUTH" ? (
           <span className="text-muted-foreground">Sign-in</span>
+        ) : e.category === "API" ? (
+          <span className="font-mono text-xs text-muted-foreground">{String(e.meta?.request ?? "—")}</span>
+        ) : e.category === "EXPORT" ? (
+          <span className="truncate text-muted-foreground">{e.entityLabel ?? "File"}</span>
         ) : (
           <div className="min-w-0">
             <div className="truncate font-medium">{e.entityLabel ?? "—"}</div>
@@ -813,6 +833,17 @@ function SheetBody({ e, onLeadHistory }: { e: LogEntry; onLeadHistory: (leadId: 
                 <tbody className="divide-y divide-border">
                   {fields.map((f) => {
                     const c = changes[f];
+                    // a list / object that changed (quote lines, PO lines…): show exactly which parts
+                    if (e.action === "UPDATE" && (isStructured(c.from) || isStructured(c.to))) {
+                      return (
+                        <tr key={f} className="align-top">
+                          <td className="px-3 py-2 font-medium">{humanize(f)}</td>
+                          <td colSpan={2} className="px-3 py-2">
+                            <DeepDiff from={c.from} to={c.to} />
+                          </td>
+                        </tr>
+                      );
+                    }
                     return (
                       <tr key={f} className="align-top">
                         <td className="px-3 py-2 font-medium">{humanize(f)}</td>
@@ -910,5 +941,67 @@ function Meta({ label, children }: { label: string; children: React.ReactNode })
       <dt className="w-28 shrink-0 text-muted-foreground">{label}</dt>
       <dd className="min-w-0 flex-1">{children}</dd>
     </div>
+  );
+}
+
+/** Flattens JSON to "path → value" (e.g. "Firewall › Fortinet 60F › Quantity" → 2) */
+function flatten(v: unknown, path: string[] = [], out = new Map<string, unknown>()): Map<string, unknown> {
+  if (Array.isArray(v)) {
+    v.forEach((item, i) => {
+      // name array entries by what they are (requirement / item name) rather than by position
+      const o = item && typeof item === "object" ? (item as Record<string, unknown>) : null;
+      const label =
+        (o && (o.name ?? (o.make ? `${o.make}${o.description ? ` ${o.description}` : ""}` : o.description))) || `#${i + 1}`;
+      flatten(item, [...path, String(label)], out);
+    });
+  } else if (v && typeof v === "object") {
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      if (["name", "make", "description"].includes(k) && path.length) continue; // already in the path
+      flatten(x, [...path, humanize(k)], out);
+    }
+  } else out.set(path.join(" › "), v);
+  return out;
+}
+
+/** What changed inside a list / object field, part by part */
+function DeepDiff({ from, to }: { from: unknown; to: unknown }) {
+  const a = flatten(from);
+  const b = flatten(to);
+  const keys = [...new Set([...a.keys(), ...b.keys()])].filter((k) => JSON.stringify(a.get(k)) !== JSON.stringify(b.get(k)));
+  if (!keys.length) return <span className="text-muted-foreground">No visible change</span>;
+  const show = (v: unknown) =>
+    v === undefined ? "—" : typeof v === "number" ? v.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : String(v ?? "—");
+  return (
+    <ul className="space-y-1 text-xs">
+      {keys.slice(0, 60).map((k) => {
+        const added = !a.has(k);
+        const removed = !b.has(k);
+        return (
+          <li
+            key={k}
+            className={cn(
+              "rounded-md px-2 py-1",
+              added
+                ? "bg-emerald-500/10 text-emerald-800 dark:text-emerald-200"
+                : removed
+                  ? "bg-rose-500/10 text-rose-800 dark:text-rose-200"
+                  : "bg-amber-500/10 text-amber-900 dark:text-amber-200"
+            )}
+          >
+            <span className="font-medium">{k || "Value"}</span>{" "}
+            {added ? (
+              <>added: <b>{show(b.get(k))}</b></>
+            ) : removed ? (
+              <>removed (was <span className="line-through">{show(a.get(k))}</span>)</>
+            ) : (
+              <>
+                <span className="line-through opacity-60">{show(a.get(k))}</span> → <b>{show(b.get(k))}</b>
+              </>
+            )}
+          </li>
+        );
+      })}
+      {keys.length > 60 && <li className="text-muted-foreground">…and {keys.length - 60} more</li>}
+    </ul>
   );
 }

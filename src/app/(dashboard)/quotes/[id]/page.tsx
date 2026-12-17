@@ -24,6 +24,7 @@ import {
   BadgeCheck,
   Printer,
   RotateCw,
+  History,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -46,6 +47,7 @@ import { useDataChanged } from "@/hooks/useDataChanged";
 import { useAuthStore } from "@/stores/auth-store";
 import { NextStepBanner, quoteNextStep } from "@/components/NextStepBanner";
 import type { Quote, QuoteStatus } from "@/types";
+import { QuoteHistory } from "@/components/quotes/QuoteHistory";
 import { QuoteDialog } from "../_components/QuoteDialog";
 import { AcceptQuoteDialog } from "../_components/AcceptQuoteDialog";
 import { PoDialog } from "@/app/(dashboard)/purchase-orders/_components/PoDialog";
@@ -140,11 +142,19 @@ export default function QuoteDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [acceptOpen, setAcceptOpen] = useState(false);
   const [poOpen, setPoOpen] = useState(false);
+  const [openLines, setOpenLines] = useState<number | null>(null);
 
   // MSP TL builds/edits, Admin approves, anyone on the lead marks it sent
   const canEdit = user?.role === "MSP_TL" || user?.role === "ADMIN";
   // buying rates are internal: MSP TL / Admin only (the API strips them for everyone else)
   const showCost = canEdit;
+  // revising (v2, v3…) is possible until the customer accepts; a rejected quote only while it's
+  // still the lead's latest (no newer quote built)
+  const canRevise =
+    canEdit &&
+    !!quote &&
+    (["SUBMITTED", "APPROVED", "SENT"].includes(quote.status) ||
+      (quote.status === "REJECTED" && quote.lead?.status === "QUOTE_REJECTED"));
   const canApprove = user?.role === "ADMIN";
   // Customer-facing steps (email, mark sent, customer accepted): the assigned Sales person or Admin
   const canShare = canWorkLead(user, quote?.lead?.assignedToId);
@@ -156,6 +166,15 @@ export default function QuoteDetailPage() {
       const { data } = await api.get(`/quotes/${id}`);
       setQuote(data.data);
       setLoadError(null);
+      // accepted: how many lines still need a PO (a quote can be split across vendors)
+      if (data.data?.status === "ACCEPTED") {
+        api
+          .get(`/purchase-orders/quote/${id}/lines`)
+          .then(({ data: d }) =>
+            setOpenLines((d.data.lines as { remaining: number }[]).filter((l) => l.remaining > 0).length)
+          )
+          .catch(() => setOpenLines(null));
+      }
       hasLoaded.current = true;
     } catch (err) {
       const notFound = (err as { response?: { status?: number } })?.response?.status === 404;
@@ -358,8 +377,14 @@ export default function QuoteDetailPage() {
                   <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     Quote
                   </p>
-                  <h1 className="mt-0.5 font-mono text-2xl font-semibold tracking-tight sm:text-3xl">
+                  <h1 className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-2xl font-semibold tracking-tight sm:text-3xl">
                     {quote.quoteNumber}
+                    <span
+                      className="rounded-md bg-[#3B82F6]/10 px-2 py-0.5 font-mono text-sm font-semibold text-[#2563EB] dark:text-[#60A5FA]"
+                      title="Current version"
+                    >
+                      v{quote.version ?? 1}
+                    </span>
                   </h1>
                   <p className="mt-1 text-sm text-muted-foreground">
                     Created{" "}
@@ -402,6 +427,19 @@ export default function QuoteDetailPage() {
                 >
                   <Printer className="size-4" />
                   PDF
+                </Button>
+              )}
+              {/* accepted: the same content as a PROFORMA INVOICE for the customer (nothing is booked) */}
+              {hasItems && status === "ACCEPTED" && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    window.open(`/print/proforma/${quote.id}`, "_blank");
+                    notify.info("Opening the proforma invoice", "Use Print → Save as PDF to send it to the customer.");
+                  }}
+                >
+                  <FileText className="size-4" />
+                  Proforma invoice
                 </Button>
               )}
               {status === "DRAFT" && canEdit && (
@@ -474,25 +512,40 @@ export default function QuoteDetailPage() {
                   Customer Accepted
                 </Button>
               )}
+              {/* one PO per vendor — each opens; more can be added while lines are still open */}
               {status === "ACCEPTED" &&
-                (quote.purchaseOrder ? (
-                  canOpenPage(`/purchase-orders/${quote.purchaseOrder.id}`, user?.role) && <Button
-                    variant="outline"
-                    onClick={() => router.push(`/purchase-orders/${quote.purchaseOrder!.id}`)}
-                  >
-                    <Receipt className="size-4" />
-                    View {quote.purchaseOrder.poNumber}
-                  </Button>
-                ) : (
-                  canEdit && (
-                    <Button onClick={() => setPoOpen(true)}>
-                      <Plus className="size-4" />
-                      Create PO
-                    </Button>
-                  )
-                ))}
+                (quote.purchaseOrders ?? []).map(
+                  (p) =>
+                    canOpenPage(`/purchase-orders/${p.id}`, user?.role) && (
+                      <Button key={p.id} variant="outline" onClick={() => router.push(`/purchase-orders/${p.id}`)}>
+                        <Receipt className="size-4" />
+                        {p.poNumber}
+                        {p.vendor?.name && <span className="text-muted-foreground">· {p.vendor.name}</span>}
+                      </Button>
+                    )
+                )}
+              {status === "ACCEPTED" && canEdit && (openLines === null || openLines > 0) && (
+                <Button onClick={() => setPoOpen(true)}>
+                  <Plus className="size-4" />
+                  {(quote.purchaseOrders?.length ?? 0) > 0
+                    ? `Vendor PO for another vendor${openLines ? ` (${openLines} line${openLines === 1 ? "" : "s"} left)` : ""}`
+                    : "Create Vendor PO"}
+                </Button>
+              )}
+              {canRevise && (
+                <Button
+                  variant={status === "REJECTED" ? "default" : "outline"}
+                  disabled={actionLoading}
+                  onClick={() => setEditOpen(true)}
+                  title="Change the quote — saves the next version and sends it through approval again"
+                >
+                  <History className="size-4" />
+                  Revise (v{(quote.version ?? 1) + 1})
+                </Button>
+              )}
               {status === "REJECTED" && canEdit && (
                 <Button
+                  variant="outline"
                   onClick={() =>
                     router.push(`/quotes?newForLead=${quote.leadId}`)
                   }
@@ -508,7 +561,7 @@ export default function QuoteDetailPage() {
             className="mt-6"
             step={quoteNextStep(status, { id: user?.id, role: user?.role }, {
               assignedToId: quote.lead?.assignedToId,
-              hasPo: !!quote.purchaseOrder,
+              hasPo: (quote.purchaseOrders?.length ?? 0) > 0 && openLines === 0,
             })}
           />
 
@@ -643,8 +696,8 @@ export default function QuoteDetailPage() {
                   <th className="w-24 px-4 py-3 text-left font-medium">HSN</th>
                   <th className="w-24 px-4 py-3 text-right font-medium">Qty</th>
                   {showCost && (
-                    <th className="w-32 px-4 py-3 text-right font-medium" title="Internal — not on the customer's quote">
-                      Buying
+                    <th className="w-36 px-4 py-3 text-right font-medium" title="Internal — not on the customer's quote">
+                      Buying (excl. GST)
                     </th>
                   )}
                   <th className="w-32 px-4 py-3 text-right font-medium">Rate</th>
@@ -785,6 +838,8 @@ export default function QuoteDetailPage() {
           )}
         </div>
       </section>
+
+      <QuoteHistory versions={quote.versions ?? []} current={quote.version ?? 1} />
 
       {/* Notes */}
       {quote.notes && (

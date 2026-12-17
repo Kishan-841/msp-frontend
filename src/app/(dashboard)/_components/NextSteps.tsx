@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, Hourglass, ListTodo } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { TASKS } from "@/lib/tasks";
+import { TASKS, isMine } from "@/lib/tasks";
+import { useAuthStore } from "@/stores/auth-store";
 import { useTaskStore } from "@/stores/task-store";
 
 /**
@@ -13,6 +14,7 @@ import { useTaskStore } from "@/stores/task-store";
  */
 export function NextSteps() {
   const tasks = useTaskStore((s) => s.tasks);
+  const role = useAuthStore((s) => s.user?.role);
   // Counts arrive a moment after the page — don't claim "all caught up" before they do.
   // (Every role has at least one task key, so an empty list means "not loaded yet".)
   const [waited, setWaited] = useState(false);
@@ -22,8 +24,9 @@ export function NextSteps() {
   }, []);
   const loading = tasks.length === 0 && !waited;
   const pending = tasks.filter((t) => t.count > 0 && TASKS[t.key]);
-  const mine = pending.filter((t) => !TASKS[t.key].waiting);
-  const waiting = pending.filter((t) => TASKS[t.key].waiting);
+  // your own job (badged) vs. things you can see that wait on someone else
+  const mine = pending.filter((t) => isMine(t.key, role));
+  const waiting = pending.filter((t) => !isMine(t.key, role));
 
   return (
     <section className="rounded-2xl border border-border bg-card">

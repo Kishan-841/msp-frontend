@@ -86,7 +86,7 @@ export function AcceptQuoteDialog({
         notify.warning("Accepted, but the file didn't upload", `${quoteNumber} is accepted${ref}. Attach the customer's PO again from the quote page.`);
       } else if (canCreatePo) {
         notify.action(`Customer accepted ${quoteNumber}`, `Accepted${ref}. Next: raise the PO to the vendor.`, {
-          label: "Create PO",
+          label: "Create Vendor PO",
           onClick: () => (onCreatePo ? onCreatePo() : router.push("/purchase-orders?tab=ready")),
         });
       } else {

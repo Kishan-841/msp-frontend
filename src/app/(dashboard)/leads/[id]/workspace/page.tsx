@@ -1090,7 +1090,7 @@ function RequestQuoteStage({ status, locked, lead, onDone }: StageProps & { lead
     <StageCard
       step={4}
       title="Send to MSP TL for quote"
-      description="Pick what the customer needs, add details for each, and send the lead to MSP TL."
+      description="Pick what the customer needs and the items for each, then send the lead to MSP TL."
       icon={Send}
       status={status}
       locked={locked}
@@ -1288,8 +1288,13 @@ function PoStage({
 }: StageProps & { lead: LeadDetail; latestQuote?: Quote; role?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const po = lead.purchaseOrders?.[0];
-  const canCreate = (role === "MSP_TL" || role === "ADMIN") && latestQuote?.status === "ACCEPTED" && !po;
+  // one PO per vendor — a quote's lines can be bought from several vendors
+  const pos = lead.purchaseOrders ?? [];
+  const canCreate =
+    (role === "MSP_TL" || role === "ADMIN") &&
+    latestQuote?.status === "ACCEPTED" &&
+    // lines still to order (or none ordered yet): the lead stays "customer accepted" until all are on POs
+    lead.status === "CUSTOMER_ACCEPTED";
 
   const next: Record<string, string> = {
     DRAFT: "Draft — MSP TL to send it to Accounts.",
@@ -1306,32 +1311,46 @@ function PoStage({
       description="MSP TL creates the PO (quote lines, pick vendor) → Accounts confirms → Sales sends it to the vendor."
       icon={Truck}
       status={status}
-      summary={po ? <span>{po.poNumber} · {po.vendor.name}</span> : null}
+      summary={
+        pos.length ? (
+          <span>
+            {pos.length === 1 ? `${pos[0].poNumber} · ${pos[0].vendor.name}` : `${pos.length} POs · ${pos.map((p) => p.vendor.name).join(", ")}`}
+          </span>
+        ) : null
+      }
     >
-      {po ? (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1 text-sm">
-            <div className="flex items-center gap-2">
-              <span className="font-mono font-medium">{po.poNumber}</span>
-              <Badge variant="secondary" className={getPoStatusColor(po.status)}>
-                {formatPoStatusLabel(po.status)}
-              </Badge>
-            </div>
-            <p className="text-muted-foreground">
-              {po.vendor.name} · {formatINR(po.totalAmount)}
-            </p>
-            <p className="text-xs text-muted-foreground">{next[po.status]}</p>
-          </div>
-          <Button variant="outline" onClick={() => router.push(`/purchase-orders/${po.id}`)}>
-            Open PO
-          </Button>
-        </div>
-      ) : canCreate && latestQuote ? (
+      {pos.length > 0 && (
+        <ul className="divide-y divide-border rounded-xl border border-border">
+          {pos.map((po) => (
+            <li key={po.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="space-y-1 text-sm">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-medium">{po.poNumber}</span>
+                  <Badge variant="secondary" className={getPoStatusColor(po.status)}>
+                    {formatPoStatusLabel(po.status)}
+                  </Badge>
+                </div>
+                <p className="text-muted-foreground">
+                  {po.vendor.name} · {formatINR(po.totalAmount)}
+                </p>
+                <p className="text-xs text-muted-foreground">{next[po.status]}</p>
+              </div>
+              <Button variant="outline" onClick={() => router.push(`/purchase-orders/${po.id}`)}>
+                Open PO
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {canCreate && latestQuote ? (
         <>
-          <div className="flex justify-end">
+          <div className={cn("flex items-center justify-end gap-3", pos.length > 0 && "mt-3")}>
+            {pos.length > 0 && (
+              <p className="text-xs text-muted-foreground">Buying the rest from another vendor? Add its PO.</p>
+            )}
             <Button onClick={() => setOpen(true)}>
               <Truck className="size-4" />
-              Create PO
+              {pos.length ? "Vendor PO for another vendor" : "Create Vendor PO"}
             </Button>
           </div>
           <PoDialog
@@ -1342,7 +1361,7 @@ function PoStage({
           />
         </>
       ) : (
-        <p className="text-sm text-muted-foreground">MSP TL creates the PO once the customer accepts.</p>
+        !pos.length && <p className="text-sm text-muted-foreground">MSP TL creates the PO once the customer accepts.</p>
       )}
     </StageCard>
   );
@@ -1351,7 +1370,6 @@ function PoStage({
 function BillingStage({ status, lead }: StageProps & { lead: LeadDetail }) {
   const router = useRouter();
   const invoices = lead.salesInvoices ?? [];
-  const po = lead.purchaseOrders?.[0];
 
   return (
     <StageCard
@@ -1387,10 +1405,12 @@ function BillingStage({ status, lead }: StageProps & { lead: LeadDetail }) {
             </li>
           ))}
         </ul>
-      ) : po?.status === "SENT_TO_VENDOR" ? (
+      ) : lead.status === "PO_SENT" ? (
         <p className="text-sm text-muted-foreground">Ready for Accounts to invoice the customer.</p>
       ) : (
-        <p className="text-sm text-muted-foreground">Starts once the PO is sent to the vendor.</p>
+        <p className="text-sm text-muted-foreground">
+          Starts once {(lead.purchaseOrders?.length ?? 0) > 1 ? "every vendor's PO is" : "the PO is"} sent.
+        </p>
       )}
     </StageCard>
   );

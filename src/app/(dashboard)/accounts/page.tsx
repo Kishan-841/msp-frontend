@@ -6,6 +6,7 @@ import { Download, Loader2, Plus, Truck, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PillTabs, type PillTab } from "@/components/ui/tabs-pill";
+import { useTaskStore } from "@/stores/task-store";
 import { downloadFile } from "@/lib/download";
 import { useAuthStore } from "@/stores/auth-store";
 import { PaymentDialog } from "@/components/accounts/PaymentDialog";
@@ -25,6 +26,7 @@ export default function AccountsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const user = useAuthStore((s) => s.user);
+  const tabAlerts = useTaskStore((st) => st.tabBadges);
   const canWrite = user?.role === "ACCOUNTS" || user?.role === "ADMIN";
 
   // side + sub-tab live in the URL: links (badges, toasts, next steps) and back/forward work,
@@ -72,8 +74,8 @@ export default function AccountsPage() {
 
       <PillTabs
         tabs={[
-          { value: "customers", label: "Customers", icon: Users },
-          { value: "vendors", label: "Vendors", icon: Truck },
+          { value: "customers", label: "Customers", icon: Users, alert: tabAlerts["accounts:customers"] },
+          { value: "vendors", label: "Vendors", icon: Truck, alert: tabAlerts["accounts:vendors"] },
         ] as PillTab<Side>[]}
         value={side}
         onChange={changeSide}

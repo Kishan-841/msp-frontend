@@ -18,8 +18,19 @@ import {
   FileMinus,
   RotateCw,
   Receipt,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -38,6 +49,7 @@ import { canWorkLead } from "@/lib/leadAccess";
 import {
   formatINR,
   formatPaymentStatus,
+  cn,
   formatPoStatusLabel,
   getPaymentStatusColor,
   getPoStatusColor,
@@ -63,6 +75,7 @@ const fmtDate = (d?: string | null) => formatDateIN(d);
 export default function PurchaseOrderPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const user = useAuthStore((s) => s.user);
   const role = user?.role;
   const isAdmin = role === "ADMIN";
@@ -239,6 +252,15 @@ export default function PurchaseOrderPage() {
                   <Pencil className="size-4" /> Edit
                 </Button>
                 <Button
+                  variant="outline"
+                  className="text-destructive hover:text-destructive"
+                  onClick={() => setConfirmDelete(true)}
+                  disabled={busy}
+                  title="Throw this PO away — its lines go back to 'to order', e.g. to buy them from another vendor"
+                >
+                  <Trash2 className="size-4" /> Delete
+                </Button>
+                <Button
                   onClick={() =>
                     run(
                       () => api.patch(`/purchase-orders/${po.id}/submit`),
@@ -365,6 +387,102 @@ export default function PurchaseOrderPage() {
         </div>
       </div>
 
+      {/* Selling − buying = margin (what Accounts checks before confirming), and the deal's other vendors */}
+      {po.margin && (
+        <section className="rounded-2xl border border-border bg-card">
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-6 py-4">
+            <h2 className="text-base font-semibold">Margin on this PO</h2>
+            <span className="text-xs text-muted-foreground">Excl. GST · customer price vs this vendor&apos;s price</span>
+          </header>
+          <div className="grid gap-px bg-border sm:grid-cols-3">
+            <MarginFigure label="Selling (customer price)" value={formatINR(po.margin.selling)} />
+            <MarginFigure label="Buying (this vendor)" value={`− ${formatINR(po.margin.buying)}`} />
+            <MarginFigure
+              label="Margin"
+              value={formatINR(po.margin.margin)}
+              sub={po.margin.marginPct !== null ? `${po.margin.marginPct.toFixed(1)}% of selling` : undefined}
+              tone={po.margin.margin < 0 ? "bad" : "good"}
+            />
+          </div>
+          {po.margin.margin < 0 && (
+            <p className="border-t border-border bg-rose-500/10 px-6 py-2 text-sm text-rose-700 dark:text-rose-300">
+              We buy these lines for more than we sell them — check the buying rates before confirming.
+            </p>
+          )}
+        </section>
+      )}
+
+      {po.dealPos && po.dealPos.length > 1 && po.dealTotals && (
+        <section className="overflow-hidden rounded-2xl border border-border bg-card">
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-6 py-4">
+            <h2 className="text-base font-semibold">
+              This quote is bought from {po.dealPos.length} vendors
+            </h2>
+            {po.dealTotals.openLines > 0 && (
+              <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-300">
+                {po.dealTotals.openLines} line{po.dealTotals.openLines === 1 ? "" : "s"} not on a PO yet
+              </span>
+            )}
+          </header>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-sm">
+              <thead>
+                <tr className="border-b border-border bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
+                  <th className="px-4 py-3 text-left font-medium">PO</th>
+                  <th className="px-4 py-3 text-left font-medium">Vendor</th>
+                  <th className="px-4 py-3 text-left font-medium">Status</th>
+                  <th className="px-4 py-3 text-right font-medium">Selling</th>
+                  <th className="px-4 py-3 text-right font-medium">Buying</th>
+                  <th className="px-4 py-3 text-right font-medium">Margin</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {po.dealPos.map((p) => (
+                  <tr
+                    key={p.id}
+                    className={cn(p.id === po.id ? "bg-[#3B82F6]/5" : "cursor-pointer hover:bg-muted/30")}
+                    onClick={() => p.id !== po.id && router.push(`/purchase-orders/${p.id}`)}
+                  >
+                    <td className="px-4 py-3 font-mono font-medium">
+                      {p.poNumber}
+                      {p.id === po.id && <span className="ml-2 font-sans text-xs text-muted-foreground">(this PO)</span>}
+                    </td>
+                    <td className="px-4 py-3">
+                      {p.vendor}
+                      <span className="block text-xs text-muted-foreground">
+                        {p.lines} line{p.lines === 1 ? "" : "s"}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge variant="secondary" className={getPoStatusColor(p.status)}>
+                        {formatPoStatusLabel(p.status)}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">{formatINR(p.selling)}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{formatINR(p.buying)}</td>
+                    <td className={cn("px-4 py-3 text-right font-medium tabular-nums", p.margin < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400")}>
+                      {formatINR(p.margin)}
+                      {p.marginPct !== null && <span className="block text-xs font-normal">{p.marginPct.toFixed(1)}%</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-border bg-muted/30 font-semibold">
+                  <td colSpan={3} className="px-4 py-3">All vendors together</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{formatINR(po.dealTotals.selling)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{formatINR(po.dealTotals.buying)}</td>
+                  <td className={cn("px-4 py-3 text-right tabular-nums", po.dealTotals.margin < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400")}>
+                    {formatINR(po.dealTotals.margin)}
+                    {po.dealTotals.marginPct !== null && <span className="block text-xs font-normal">{po.dealTotals.marginPct.toFixed(1)}%</span>}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </section>
+      )}
+
       {/* Lines */}
       <section className="overflow-hidden rounded-2xl border border-border bg-card">
         <header className="border-b border-border px-6 py-4">
@@ -378,6 +496,7 @@ export default function PurchaseOrderPage() {
                 <th className="px-4 py-3 text-right font-medium">Qty</th>
                 <th className="px-4 py-3 text-right font-medium">Buying rate</th>
                 <th className="px-4 py-3 text-right font-medium text-muted-foreground/80">Customer rate</th>
+                {po.margin && <th className="px-4 py-3 text-right font-medium">Margin</th>}
                 <th className="px-4 py-3 text-right font-medium">GST</th>
                 <th className="px-4 py-3 text-right font-medium">Amount</th>
               </tr>
@@ -399,6 +518,16 @@ export default function PurchaseOrderPage() {
                   <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">
                     {l.customerRate !== undefined ? formatINR(l.customerRate) : "—"}
                   </td>
+                  {po.margin && (
+                    <td
+                      className={cn(
+                        "px-4 py-3 text-right font-medium tabular-nums",
+                        (l.customerRate ?? 0) < l.rate ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"
+                      )}
+                    >
+                      {l.customerRate !== undefined ? formatINR(Math.round((l.customerRate - l.rate) * l.quantity * 100) / 100) : "—"}
+                    </td>
+                  )}
                   <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">{l.gstPercent}%</td>
                   <td className="px-4 py-3 text-right font-medium tabular-nums">{formatINR(l.taxableAmount)}</td>
                 </tr>
@@ -545,6 +674,36 @@ export default function PurchaseOrderPage() {
       </section>
 
       {/* Dialogs */}
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {po.poNumber}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Its lines go back to &quot;to order&quot; on the quote, so they can be put on another vendor&apos;s PO. This
+              can&apos;t be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={async () => {
+                setConfirmDelete(false);
+                try {
+                  await api.delete(`/purchase-orders/${po.id}`);
+                  notify.success(`${po.poNumber} deleted`, "Its lines are back in Ready for PO.");
+                  router.push("/purchase-orders?tab=ready");
+                } catch (err) {
+                  notify.apiError(err, "Couldn't delete the PO");
+                }
+              }}
+            >
+              Delete PO
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <PoDialog open={editOpen} onClose={() => setEditOpen(false)} po={po} onSuccess={() => fetchPo()} />
 
       <BillDialog
@@ -704,6 +863,24 @@ function Row({ label, value }: { label: string; value: number }) {
     <div className="flex justify-between">
       <span className="text-muted-foreground">{label}</span>
       <span className="tabular-nums">{formatINR(value)}</span>
+    </div>
+  );
+}
+
+function MarginFigure({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "good" | "bad" }) {
+  return (
+    <div className="bg-card px-6 py-4">
+      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p
+        className={cn(
+          "mt-1 text-xl font-semibold tabular-nums",
+          tone === "good" && "text-emerald-600 dark:text-emerald-400",
+          tone === "bad" && "text-rose-600 dark:text-rose-400"
+        )}
+      >
+        {value}
+      </p>
+      {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
     </div>
   );
 }

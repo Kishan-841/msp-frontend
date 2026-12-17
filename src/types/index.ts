@@ -44,6 +44,8 @@ export interface Lead {
   customerGstin?: string | null;
   customerState?: string | null; // GST state code
   billingAddress?: string | null;
+  shippingAddress?: string | null;
+  generatedBy?: string | null; // who brought the lead in
   callbackAt?: string | null; // "Call later" — when to call back
   finalRequirement?: string | null;
   requirementItems?: RequirementItem[] | null;
@@ -162,6 +164,8 @@ export interface Quote {
   leadId: string;
   quoteNumber: string;
   orderNo?: number; // which order of the lead
+  version?: number; // current revision (v1, v2, …)
+  versions?: QuoteVersion[]; // newest first (on the quote page)
   items: QuoteRequirement[];
   subtotal: number;
   gstAmount: number;
@@ -178,7 +182,7 @@ export interface Quote {
   customerPoNumber?: string | null;
   customerPoDate?: string | null;
   acceptanceNote?: string | null;
-  purchaseOrder?: { id: string; poNumber: string; status: PurchaseOrderStatus } | null;
+  purchaseOrders?: { id: string; poNumber: string; status: PurchaseOrderStatus; totalAmount?: number; vendor?: { name: string } }[];
   lead?: {
     id: string;
     companyName: string;
@@ -242,6 +246,7 @@ export type PaymentStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
 
 // Quote line with the vendor's buying rate (computed by backend utils/poCalc.ts)
 export interface PoLine {
+  quoteLineIndex?: number; // which quote line (a quote can be split across vendors' POs)
   kind: 'ITEM' | 'SERVICE';
   requirement: string;
   description: string;
@@ -259,6 +264,9 @@ export interface PoLine {
 export interface PurchaseInvoice {
   id: string;
   purchaseOrderId: string;
+  /** billed above the PO rate → Admin approves before it can be paid */
+  approvalStatus?: "NOT_NEEDED" | "PENDING" | "APPROVED" | "REJECTED";
+  approvalNote?: string | null;
   vendorId: string;
   billNumber: string; // ours: PINV/2026-27/0001
   vendorInvoiceNumber?: string | null; // the vendor's own invoice no.
@@ -282,10 +290,25 @@ export interface PurchaseInvoice {
   purchaseOrder?: { id: string; poNumber: string };
 }
 
+/** Selling (customer price) vs buying (vendor price), excl. GST */
+export interface PoMargin {
+  selling: number;
+  buying: number;
+  margin: number;
+  marginPct: number | null;
+}
+
 export interface PurchaseOrder {
   id: string;
   poNumber: string;
   quoteId: string;
+  /** this PO's lines: selling − buying (not sent to Sales) */
+  margin?: PoMargin;
+  /** every vendor's PO on the same quote, this one included */
+  dealPos?: (PoMargin & { id: string; poNumber: string; status: PurchaseOrderStatus; vendor: string; totalAmount: number; lines: number })[];
+  dealTotals?: PoMargin & { quoteSelling: number; openLines: number };
+  /** list rows: how many vendors' POs share this PO's quote */
+  vendorsOnQuote?: number;
   leadId: string;
   vendorId: string;
   status: PurchaseOrderStatus;
@@ -326,6 +349,7 @@ export interface InvoiceLine {
   quantity: number;
   unit: string;
   rate: number;
+  poRate?: number; // vendor bills: the PO rate when the vendor billed a different one
   gstPercent: number;
   taxableAmount: number;
   gstAmount: number;
@@ -346,6 +370,7 @@ export interface SalesInvoice {
   customerName: string;
   customerGstin?: string | null;
   customerAddress?: string | null;
+  customerShippingAddress?: string | null;
   subtotal: number;
   cgstAmount: number;
   sgstAmount: number;
@@ -467,7 +492,7 @@ export interface LedgerEntry {
   link?: string;
 }
 
-export type AttachmentEntityType = 'QUOTE_ACCEPTANCE' | 'PURCHASE_ORDER' | 'PURCHASE_INVOICE';
+export type AttachmentEntityType = 'QUOTE_ACCEPTANCE' | 'PURCHASE_ORDER' | 'PURCHASE_INVOICE' | 'VENDOR';
 
 export interface Attachment {
   id: string;
@@ -516,4 +541,35 @@ export interface ApiResponse<T = unknown> {
   data?: T;
   message?: string;
   error?: string;
+}
+
+/** One change between two quote revisions (backend utils/quoteDiff.ts) */
+export type QuoteChange =
+  | { type: "added" | "removed"; requirement: string; line: string; kind: "ITEM" | "SERVICE" }
+  | {
+      type: "changed";
+      requirement: string;
+      line: string;
+      kind: "ITEM" | "SERVICE";
+      field: string;
+      from: string | number | null;
+      to: string | number | null;
+      internal?: boolean;
+    }
+  | { type: "notes"; from: string | null; to: string | null }
+  | { type: "total"; field: "subtotal" | "totalAmount"; from: number; to: number };
+
+export interface QuoteVersion {
+  id: string;
+  version: number;
+  items: QuoteRequirement[];
+  subtotal: number;
+  gstAmount: number;
+  totalAmount: number;
+  notes: string | null;
+  statusBefore: QuoteStatus | null;
+  changes: QuoteChange[];
+  changedById: string | null;
+  changedByName: string;
+  createdAt: string;
 }
