@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BadgeCheck, Loader2, Paperclip } from "lucide-react";
+import { BadgeCheck, Loader2, Paperclip, ReceiptText } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -20,6 +20,7 @@ import { useDiscardGuard } from "@/hooks/useDiscardGuard";
 import { notify } from "@/lib/notify";
 import { useAuthStore } from "@/stores/auth-store";
 import { uploadAttachment } from "@/components/attachments/AttachmentList";
+import { isValidGstin, stateName } from "@/lib/gst";
 
 interface AcceptQuoteDialogProps {
   open: boolean;
@@ -50,6 +51,14 @@ export function AcceptQuoteDialog({
   const fileRef = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // GSTIN is optional on a new lead but required before acceptance (PO + tax invoice need it):
+  // null = still checking, "" = the lead has none → ask for it here
+  const [leadGstin, setLeadGstin] = useState<string | null>(null);
+  const [companyName, setCompanyName] = useState("");
+  const [gstin, setGstin] = useState("");
+  const needsGstin = leadGstin === "";
+  const gstinClean = gstin.trim().toUpperCase();
+  const gstinOk = isValidGstin(gstinClean);
 
   useEffect(() => {
     if (open) {
@@ -58,14 +67,35 @@ export function AcceptQuoteDialog({
       setNote("");
       setFile(null);
       setError(null);
+      setGstin("");
+      setLeadGstin(null);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    api
+      .get(`/quotes/${quoteId}`)
+      .then(({ data }) => {
+        if (!alive) return;
+        setLeadGstin(data.data?.lead?.customerGstin ?? "");
+        setCompanyName(data.data?.lead?.companyName ?? "");
+      })
+      .catch(() => {
+        if (alive) setLeadGstin("?"); // unknown — the server still checks
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, quoteId]);
 
   const save = async () => {
     try {
       setSaving(true);
       setError(null);
       await api.patch(`/quotes/${quoteId}/mark-accepted`, {
+        customerGstin: needsGstin ? gstinClean : undefined,
         customerPoNumber: poNumber.trim() || undefined,
         customerPoDate: poDate || undefined,
         note: note.trim() || undefined,
@@ -118,6 +148,38 @@ export function AcceptQuoteDialog({
         </DialogHeader>
 
         <div className="space-y-4">
+          {needsGstin && (
+            <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-500/40 dark:bg-amber-500/10">
+              <p className="flex items-start gap-2 text-sm text-amber-900 dark:text-amber-200">
+                <ReceiptText className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  <span className="font-medium">GSTIN needed before acceptance.</span> {companyName || "This customer"} has no
+                  GSTIN yet. The vendor PO and the tax invoice need it.
+                </span>
+              </p>
+              <div className="space-y-1">
+                <Label htmlFor="acceptGstin">Customer GSTIN</Label>
+                <Input
+                  id="acceptGstin"
+                  autoFocus
+                  placeholder="e.g. 27ABCDE1234F1Z5"
+                  value={gstin}
+                  maxLength={15}
+                  onChange={(e) => setGstin(e.target.value.toUpperCase())}
+                  className="bg-background font-mono uppercase"
+                  aria-invalid={gstinClean.length === 15 && !gstinOk}
+                />
+                {gstinClean.length === 15 && !gstinOk && (
+                  <p className="text-xs text-destructive">That isn&apos;t a valid GSTIN. Check the 15 characters.</p>
+                )}
+                {gstinOk && (
+                  <p className="text-xs text-muted-foreground">
+                    State: {stateName(gstinClean.slice(0, 2)) ?? gstinClean.slice(0, 2)}. It&apos;s saved on the lead.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="poNumber">
@@ -181,7 +243,7 @@ export function AcceptQuoteDialog({
           <Button variant="outline" onClick={guard.requestClose} disabled={saving}>
             Cancel
           </Button>
-          <Button onClick={save} disabled={saving}>
+          <Button onClick={save} disabled={saving || leadGstin === null || (needsGstin && !gstinOk)}>
             {saving ? (
               <Loader2 className="size-4 animate-spin" />
             ) : (

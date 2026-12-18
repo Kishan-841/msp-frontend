@@ -175,7 +175,7 @@ export function ImportLeadsDialog({
             <div className="rounded-xl border border-border p-4">
               <p className="text-sm font-semibold">1. Get the template</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Blue columns are required: company, contact, phone, email, GSTIN, billing address, assigned to. A grey
+                Blue columns are required: company, contact, phone, email, billing address, assigned to. GSTIN is optional for now. A grey
                 sample row shows how to fill it (it&apos;s never imported). Category and Products accept only the values on
                 the &quot;Allowed values&quot; sheet — capitals don&apos;t matter.
               </p>

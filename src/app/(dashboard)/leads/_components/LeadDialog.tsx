@@ -59,11 +59,11 @@ const leadSchema = z
       .regex(/^\d{10}$/, "Phone must be exactly 10 digits"),
     email: z.string().min(1, "Email is required").email("Invalid email"),
     notes: z.string().optional(),
+    // optional now — required later, before the customer's acceptance is recorded
     customerGstin: z
       .string()
       .trim()
-      .min(1, "GSTIN is required")
-      .refine((v) => isValidGstin(v.toUpperCase()), "Invalid GSTIN (e.g. 27ABCDE1234F1Z5)"),
+      .refine((v) => v === "" || isValidGstin(v.toUpperCase()), "Invalid GSTIN (e.g. 27ABCDE1234F1Z5)"),
     customerState: z.string().optional(),
     billingAddress: z.string().trim().min(1, "Billing address is required"),
     shippingAddress: z.string().trim().min(1, "Shipping address is required"),
@@ -426,7 +426,7 @@ export function LeadDialog({
               <div className="grid grid-cols-2 gap-2">
                 <IconInput
                   icon={Receipt}
-                  placeholder="GSTIN"
+                  placeholder="GSTIN (optional)"
                   maxLength={15}
                   className="uppercase"
                   error={!!errors.customerGstin}
@@ -453,10 +453,16 @@ export function LeadDialog({
                   </SelectContent>
                 </Select>
               </div>
-              {errors.customerGstin && (
+              {errors.customerGstin ? (
                 <p className="text-xs text-destructive">
                   {errors.customerGstin.message}
                 </p>
+              ) : (
+                !gstinValue && (
+                  <p className="text-xs text-muted-foreground">
+                    You can add the GSTIN later. It&apos;s needed before the customer&apos;s acceptance is recorded.
+                  </p>
+                )
               )}
               <div className="space-y-1">
                 <Label htmlFor="lead-billing" className="text-xs text-muted-foreground">
