@@ -24,6 +24,7 @@ import {
   FileCheck,
   XCircle,
   Send,
+  FileSpreadsheet,
 } from "lucide-react";
 import { cn, formatDateIN } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -60,6 +61,7 @@ import { canWorkLead } from "@/lib/leadAccess";
 import { useDataChanged } from "@/hooks/useDataChanged";
 import type { Lead, LeadStatus, LeadListResponse } from "@/types";
 import { LeadDialog } from "./_components/LeadDialog";
+import { ImportLeadsDialog } from "./_components/ImportLeadsDialog";
 import { CategorizeDialog } from "./_components/CategorizeDialog";
 import { AssignDialog } from "./_components/AssignDialog";
 
@@ -295,6 +297,7 @@ export default function LeadsPage() {
     user?.role === "SALES";
 
   const isMspTl = user?.role === "MSP_TL" || user?.role === "ADMIN";
+  const [importOpen, setImportOpen] = useState(false);
   const isAdmin = user?.role === "ADMIN";
 
   const updateUrlParams = useCallback(
@@ -661,12 +664,21 @@ export default function LeadsPage() {
             Every lead in your pipeline — click one to work on it.
           </p>
         </div>
-        {canCreate && (
-          <Button onClick={handleCreateLead}>
-            <Plus className="size-4" />
-            Add Lead
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {/* old / existing leads in bulk — Admin and MSP TL */}
+          {isMspTl && (
+            <Button variant="outline" onClick={() => setImportOpen(true)}>
+              <FileSpreadsheet className="size-4" />
+              Import from Excel
+            </Button>
+          )}
+          {canCreate && (
+            <Button onClick={handleCreateLead}>
+              <Plus className="size-4" />
+              Add Lead
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* one-click stage filters (the Stage dropdown below has every stage) */}
@@ -718,6 +730,7 @@ export default function LeadsPage() {
       />
 
       {/* Dialogs */}
+      <ImportLeadsDialog open={importOpen} onClose={() => setImportOpen(false)} onImported={() => fetchLeads()} />
       <LeadDialog
         open={leadDialogOpen}
         onClose={() => setLeadDialogOpen(false)}

@@ -28,6 +28,7 @@ import {
   Wallet,
   XCircle,
   type LucideIcon,
+  FileSpreadsheet,
 } from "lucide-react";
 import { formatINR, formatStatusLabel } from "@/lib/utils";
 import type { LeadStatus } from "@/types";
@@ -97,6 +98,7 @@ const RULES: Rule[] = [
     icon: PlusCircle, tone: TONE.green, title: "Lead created",
     details: [titleCase(m[1]), m[2].trim()],
   })],
+  [/^Lead imported from Excel and assigned to (.+)$/i, (m) => ({ icon: FileSpreadsheet, tone: TONE.green, title: "Imported from Excel", details: [`Assigned to ${m[1]}`] })],
   [/^Lead received from (.+?)(?: by (.+))?$/i, (m) => ({
     icon: Plug, tone: TONE.green, title: `Lead received from ${m[1]}`, details: m[2] ? [`Submitted by ${m[2]}`] : [],
   })],
