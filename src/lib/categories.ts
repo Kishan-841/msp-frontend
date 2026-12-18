@@ -1,13 +1,10 @@
 import type { LeadCategory } from "@/types";
 
-// Products offered under each category — single source for categorize, lead form and quote requests.
-// Add new subcategories here.
-export const SUBCATEGORIES: Record<LeadCategory, string[]> = {
-  HARDWARE: ["Firewall", "Access Point", "Servers", "Switches", "Routers", "NAS"],
-  SOFTWARE: ["Cloud"],
-};
-
+// Category labels. The product types under each category live in the database now — managed on
+// the Products page (Admin / MSP TL) and read with useProductTypes() from stores/catalog-store.
 export const CATEGORY_LABEL: Record<LeadCategory, string> = {
   HARDWARE: "Hardware",
   SOFTWARE: "Software",
 };
+
+export const CATEGORIES: LeadCategory[] = ["HARDWARE", "SOFTWARE"];

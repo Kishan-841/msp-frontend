@@ -1,76 +1,52 @@
 "use client";
 
-import { useState } from "react";
-import { Loader2, Plus, X } from "lucide-react";
+import Link from "next/link";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import api from "@/lib/axios";
-import { notify } from "@/lib/notify";
 import { CATEGORY_LABEL } from "@/lib/categories";
-import { apiErrorMessage } from "@/lib/utils";
+import { useAuthStore } from "@/stores/auth-store";
 import type { Material, RequirementItem, RequirementMaterial } from "@/types";
 
 /**
- * One picked product (e.g. Firewall): pick saved catalogue items or create a new one
- * (saved for everyone), each with a quantity. Anything else goes in the request's notes.
+ * One picked product type (e.g. Access Point): pick models from the catalogue — shown with
+ * their brand, grouped by brand — each with a quantity. The catalogue is managed on the
+ * Products page (Admin / MSP TL); anything else goes in the request's notes.
  */
 export function ProductItems({
   product,
   catalogue,
-  onCatalogueAdd,
   onMaterialsChange,
 }: {
   product: RequirementItem;
-  catalogue: Material[]; // items saved under this product
-  onCatalogueAdd: (m: Material) => void;
+  catalogue: Material[]; // models under this product type
   onMaterialsChange: (materials: RequirementMaterial[]) => void;
 }) {
+  const role = useAuthStore((st) => st.user?.role);
+  const canManage = role === "ADMIN" || role === "MSP_TL";
   const picked = product.materials ?? [];
   const available = catalogue.filter((m) => !picked.some((p) => p.materialId === m.id));
-
-  const [adding, setAdding] = useState(false);
-  const [name, setName] = useState("");
-  const [brand, setBrand] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // grouped by brand for the dropdown: TP-Link → EAP225, EAP245 …
+  const byBrand = new Map<string, Material[]>();
+  for (const m of available) {
+    const b = m.brand || "No brand";
+    byBrand.set(b, [...(byBrand.get(b) ?? []), m]);
+  }
 
   const add = (m: Material) =>
     onMaterialsChange([...picked, { materialId: m.id, name: m.name, brand: m.brand, quantity: 1 }]);
 
-  const saveNew = async () => {
-    try {
-      setSaving(true);
-      setError(null);
-      const { data } = await api.post("/materials", {
-        category: product.category,
-        product: product.name,
-        name: name.trim(),
-        brand: brand.trim() || undefined,
-      });
-      const m = data.data as Material;
-      onCatalogueAdd(m);
-      if (!picked.some((p) => p.materialId === m.id)) add(m);
-      setAdding(false);
-      setName("");
-      setBrand("");
-      notify.success(`“${m.name}” added`, `Saved under ${product.name} for everyone and picked for this lead`);
-    } catch (err) {
-      setError(apiErrorMessage(err, "Could not save the item"));
-    } finally {
-      setSaving(false);
-    }
-  };
-
   return (
     <div className="space-y-2 rounded-lg border border-border p-3">
-      {/* Header: product + item actions on one line */}
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto text-sm font-medium">
           {product.name}
@@ -84,59 +60,42 @@ export function ProductItems({
             if (m) add(m);
           }}
         >
-          <SelectTrigger className="h-8 w-52">
-            <SelectValue placeholder="Select item">
-              {available.length ? `Select item (${available.length})` : catalogue.length ? "All items added" : "No saved items yet"}
+          <SelectTrigger className="h-8 w-64">
+            <SelectValue placeholder="Select model">
+              {available.length
+                ? `Select ${product.name} model (${available.length})`
+                : catalogue.length
+                  ? "All models added"
+                  : "No models yet"}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {available.map((m) => (
-              <SelectItem key={m.id} value={m.id}>
-                {m.name}
-                {m.brand ? ` · ${m.brand}` : ""}
-              </SelectItem>
+            {[...byBrand.entries()].map(([brand, models]) => (
+              <SelectGroup key={brand}>
+                <SelectLabel>{brand}</SelectLabel>
+                {models.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.name}
+                    <span className="ml-1.5 text-xs text-muted-foreground">· {brand}</span>
+                  </SelectItem>
+                ))}
+              </SelectGroup>
             ))}
           </SelectContent>
         </Select>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="h-8"
-          onClick={() => setAdding((v) => !v)}
-          aria-expanded={adding}
-        >
-          <Plus className="size-3.5" />
-          New item
-        </Button>
       </div>
 
-      {/* New catalogue item */}
-      {adding && (
-        <div className="space-y-2 rounded-md border border-dashed border-border bg-muted/30 p-2">
-          <div className="grid gap-2 sm:grid-cols-[1fr_140px_auto]">
-            <Input
-              autoFocus
-              className="h-8"
-              placeholder={`New ${product.name} item, e.g. Fortinet FortiGate 60F`}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && name.trim().length >= 2) {
-                  e.preventDefault();
-                  saveNew();
-                }
-              }}
-            />
-            <Input className="h-8" placeholder="Brand (optional)" value={brand} onChange={(e) => setBrand(e.target.value)} />
-            <Button type="button" size="sm" className="h-8" onClick={saveNew} disabled={saving || name.trim().length < 2}>
-              {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
-              Save
-            </Button>
-          </div>
-          {error && <p className="text-xs text-destructive">{error}</p>}
-          <p className="text-[11px] text-muted-foreground">Saved items appear in the {product.name} list for everyone.</p>
-        </div>
+      {catalogue.length === 0 && (
+        <p className="rounded-md border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          No {product.name} models in the catalogue yet.{" "}
+          {canManage ? (
+            <Link href="/products" className="font-medium text-[#2563EB] hover:underline dark:text-[#60A5FA]">
+              Add them on the Products page
+            </Link>
+          ) : (
+            "Ask MSP TL to add them on the Products page — or describe it in the notes below."
+          )}
+        </p>
       )}
 
       {/* Picked items */}

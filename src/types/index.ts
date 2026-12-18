@@ -134,6 +134,7 @@ export interface QuoteItem {
   gstPercent: number;
   /** our expected cost per unit, excl. GST — only sent to MSP TL / Admin */
   buyingPrice?: number;
+  materialId?: string; // catalogue model (brand reports)
   taxableAmount: number;
   gstAmount: number;
   total: number;
@@ -572,4 +573,29 @@ export interface QuoteVersion {
   changedById: string | null;
   changedByName: string;
   createdAt: string;
+}
+
+// ── Product catalogue: Category → Product type → Brand → Model ──
+export interface CatalogModel {
+  id: string;
+  name: string;
+  isActive: boolean;
+  brand: { id: string; name: string; isActive: boolean } | null;
+}
+export interface CatalogType {
+  id: string;
+  category: LeadCategory;
+  name: string;
+  isActive: boolean;
+  models: CatalogModel[];
+}
+export interface CatalogBrand {
+  id: string;
+  name: string;
+  isActive: boolean;
+  models: number; // how many models carry this brand
+}
+export interface Catalog {
+  types: CatalogType[];
+  brands: CatalogBrand[];
 }

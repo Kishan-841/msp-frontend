@@ -23,6 +23,7 @@ import { useAuthStore } from "@/stores/auth-store";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PillTabs, type PillTab } from "@/components/ui/tabs-pill";
 import { ProfitInsights } from "@/components/insights/ProfitInsights";
+import { BrandValue } from "@/components/insights/BrandValue";
 import { KpiCard } from "./_components/KpiCard";
 import { NextSteps } from "./_components/NextSteps";
 import {
@@ -97,8 +98,11 @@ export default function DashboardPage() {
   // Profit & insights tab — Admin / MSP TL only (the API refuses everyone else too)
   const router = useRouter();
   const searchParams = useSearchParams();
-  const showProfit = isManager && searchParams.get("tab") === "profit";
-  const setTab = (t: "overview" | "profit") => router.replace(t === "profit" ? "/?tab=profit" : "/");
+  // Profit & insights / Brands tabs — Admin / MSP TL only (the API refuses everyone else too)
+  const tabParam = searchParams.get("tab");
+  const insightTab = isManager && (tabParam === "profit" || tabParam === "brands") ? tabParam : null;
+  const showProfit = insightTab !== null;
+  const setTab = (t: "overview" | "profit" | "brands") => router.replace(t === "overview" ? "/" : `/?tab=${t}`);
 
   const [range, setRange] = useState<DashboardRange>(30);
   const [loading, setLoading] = useState(true);
@@ -176,15 +180,16 @@ export default function DashboardPage() {
             [
               { value: "overview", label: "Overview" },
               { value: "profit", label: "Profit & insights" },
-            ] as PillTab<"overview" | "profit">[]
+              { value: "brands", label: "Brands" },
+            ] as PillTab<"overview" | "profit" | "brands">[]
           }
-          value={showProfit ? "profit" : "overview"}
+          value={insightTab ?? "overview"}
           onChange={setTab}
         />
       )}
 
       {showProfit ? (
-        <ProfitInsights />
+        insightTab === "brands" ? <BrandValue /> : <ProfitInsights />
       ) : (
       <>
 

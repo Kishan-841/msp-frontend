@@ -7,7 +7,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import api from "@/lib/axios";
 import { notify } from "@/lib/notify";
-import { CATEGORY_LABEL, SUBCATEGORIES } from "@/lib/categories";
+import { CATEGORY_LABEL } from "@/lib/categories";
+import { useProductTypes } from "@/stores/catalog-store";
 import { apiErrorMessage, cn } from "@/lib/utils";
 import type { Lead, LeadCategory, Material, RequirementItem, RequirementMaterial } from "@/types";
 import { ProductItems } from "./ProductItems";
@@ -28,6 +29,8 @@ export function RequirementPicker({
   onSent: () => void | Promise<void>;
   inDialog?: boolean;
 }) {
+  // product types per category — from the Products page (catalogue)
+  const SUBCATEGORIES = useProductTypes();
   // Start from what was picked before, else from the lead's categorized products
   const [items, setItems] = useState<RequirementItem[]>(() =>
     lead.requirementItems?.length
@@ -46,7 +49,7 @@ export function RequirementPicker({
       .then(({ data }) => setCatalogue(data.data ?? []))
       .catch(() => {
         setCatalogue([]);
-        notify.warning("Couldn't load the item catalogue", "You can still pick products and add items by hand.");
+        notify.warning("Couldn't load the product catalogue", "You can still pick products and describe the models in the notes.");
       });
   }, []);
   const [sending, setSending] = useState(false);
@@ -133,9 +136,6 @@ export function RequirementPicker({
                 key={`${it.category}-${it.name}`}
                 product={it}
                 catalogue={catalogue.filter((m) => m.product === it.name && m.category === it.category)}
-                onCatalogueAdd={(m) =>
-                  setCatalogue((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
-                }
                 onMaterialsChange={(materials) => setMaterials(idx, materials)}
               />
             ))}

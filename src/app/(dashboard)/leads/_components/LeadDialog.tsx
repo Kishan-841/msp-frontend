@@ -47,7 +47,7 @@ import { useAuthStore } from "@/stores/auth-store";
 import { ASSIGNABLE_ROLES } from "@/lib/leadAccess";
 import type { Lead, LeadCategory, User } from "@/types";
 import { GST_STATE_OPTIONS, isValidGstin, stateName } from "@/lib/gst";
-import { SUBCATEGORIES } from "@/lib/categories";
+import { useProductTypes } from "@/stores/catalog-store";
 
 
 const leadSchema = z
@@ -154,6 +154,8 @@ export function LeadDialog({
   onSuccess,
   lead,
 }: LeadDialogProps) {
+  // product types per category — from the Products page (catalogue)
+  const SUBCATEGORIES = useProductTypes();
   const isEdit = !!lead;
   const [error, setError] = useState<string | null>(null);
   const [assignees, setAssignees] = useState<User[]>([]);

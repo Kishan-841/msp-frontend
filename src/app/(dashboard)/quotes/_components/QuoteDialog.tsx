@@ -43,6 +43,7 @@ type DraftItem = {
   unitPrice: number;
   gstPercent: number;
   buyingPrice: number; // our cost per unit, excl. GST (internal — never on the customer's quote)
+  materialId?: string; // the catalogue model it came from (brand reports)
 };
 type DraftService = { description: string; price: number; gstPercent: number; buyingPrice: number };
 type DraftRequirement = {
@@ -236,6 +237,7 @@ export function QuoteDialog({
               make: m.brand || m.name,
               description: m.brand ? m.name : "",
               quantity: m.quantity,
+              materialId: m.materialId,
             }));
             return {
               name: r.name,
@@ -278,6 +280,7 @@ export function QuoteDialog({
             unitPrice: it.unitPrice,
             gstPercent: it.gstPercent,
             buyingPrice: it.buyingPrice ?? 0,
+            materialId: it.materialId,
           })),
           services: r.services.map((sv) => ({
             description: sv.description,
@@ -356,6 +359,7 @@ export function QuoteDialog({
             unitPrice: Number(it.unitPrice),
             gstPercent: Number(it.gstPercent),
             buyingPrice: Number(it.buyingPrice) > 0 ? Number(it.buyingPrice) : undefined,
+            materialId: it.materialId || undefined,
           })),
           services: r.services.map((sv) => ({
             description: sv.description.trim(),

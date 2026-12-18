@@ -14,7 +14,7 @@ import api from "@/lib/axios";
 import { notify } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 import type { Lead, LeadCategory } from "@/types";
-import { SUBCATEGORIES } from "@/lib/categories";
+import { useProductTypes } from "@/stores/catalog-store";
 
 
 interface CategorizeDialogProps {
@@ -30,6 +30,8 @@ export function CategorizeDialog({
   onSuccess,
   lead,
 }: CategorizeDialogProps) {
+  // product types per category — from the Products page (catalogue)
+  const SUBCATEGORIES = useProductTypes();
   const [category, setCategory] = useState<LeadCategory | "">("");
   const [subcategory, setSubcategory] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);

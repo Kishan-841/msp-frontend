@@ -13,6 +13,7 @@ import {
   Calendar,
   FileText,
   Building2,
+  Boxes,
   UserCog,
   Settings,
   ChevronLeft,
@@ -69,6 +70,7 @@ const navItems: NavItemDef[] = [
   // Customers (invoices, receipts) and Vendors (bills, payments) — two tabs, each with ledgers
   { href: "/accounts", label: "Accounts", icon: Wallet, roles: ["ACCOUNTS", "MSP_TL", "ADMIN"] },
   { href: "/vendors", label: "Vendors", icon: Building2, roles: ["ADMIN", "MSP_TL", "ACCOUNTS"] },
+  { href: "/products", label: "Products", icon: Boxes, roles: ["ADMIN", "MSP_TL"] },
   { href: "/users", label: "Users", icon: UserCog, adminOnly: true },
   { href: "/system-logs", label: "System log", icon: ScrollText, adminOnly: true },
   { href: "/settings", label: "Settings", icon: Settings },

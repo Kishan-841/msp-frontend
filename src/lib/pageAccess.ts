@@ -12,6 +12,7 @@ export const PAGE_ROLES: Record<string, UserRole[]> = {
   "/ledgers": ["ADMIN", "ACCOUNTS", "MSP_TL"],
   "/invoices": ["ADMIN", "ACCOUNTS", "MSP_TL", "SALES"], // Sales: their own deals' invoices
   "/vendors": ["ADMIN", "MSP_TL", "ACCOUNTS"],
+  "/products": ["ADMIN", "MSP_TL"], // product catalogue: types → brands → models
   "/users": ["ADMIN"],
   "/system-logs": ["ADMIN"], // sign-ins + every change
   "/team": ["ADMIN", "MSP_TL"], // per-person performance
