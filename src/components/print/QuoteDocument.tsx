@@ -64,9 +64,12 @@ export function QuoteDocument({ id, mode }: { id: string; mode: "quote" | "profo
   const lead = (quote.lead ?? { companyName: "" }) as QuoteLead;
 
   // One line per item / service, labelled with its requirement (e.g. "Firewall — Fortinet FortiGate 60F")
+  // Monthly requirements: the rate is per month and the amount covers the whole term
+  const termsOf = (req: (typeof quote.items)[number]) =>
+    req.billing === "MONTHLY" ? ` (rate per month × ${req.months} months)` : "";
   const lines: PrintLine[] = quote.items.flatMap((req) => [
     ...req.items.map((it) => ({
-      description: `${req.name} — ${it.make}${it.description ? ` ${it.description}` : ""}`,
+      description: `${req.name} — ${it.make}${it.description ? ` ${it.description}` : ""}${termsOf(req)}`,
       hsnCode: it.hsnCode,
       quantity: it.quantity,
       unit: it.unit,
@@ -77,9 +80,9 @@ export function QuoteDocument({ id, mode }: { id: string; mode: "quote" | "profo
       total: it.total,
     })),
     ...req.services.map((sv) => ({
-      description: `${req.name} — ${sv.description}`,
-      quantity: 1,
-      unit: "Service",
+      description: `${req.name} — ${sv.description}${termsOf(req)}`,
+      quantity: req.billing === "MONTHLY" ? req.months ?? 1 : 1,
+      unit: req.billing === "MONTHLY" ? "Month" : "Service",
       rate: sv.price,
       gstPercent: sv.gstPercent,
       taxableAmount: sv.taxableAmount,

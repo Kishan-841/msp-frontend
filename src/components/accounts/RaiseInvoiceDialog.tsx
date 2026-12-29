@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import api from "@/lib/axios";
+import { BillNowInput, MonthlyNote, leftText } from "@/components/accounts/MonthlyBilling";
 import { useDiscardGuard } from "@/hooks/useDiscardGuard";
 import { notify } from "@/lib/notify";
 import { apiErrorMessage, formatINR } from "@/lib/utils";
@@ -44,7 +45,7 @@ export function RaiseInvoiceDialog({
 
   useEffect(() => {
     if (!deal) return;
-    setQty(deal.remaining);
+    setQty(deal.due ?? deal.remaining); // monthly lines: only the months due now
     setInvoiceDate(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
     setDueDate(new Date(Date.now() + 30 * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
     setNotes("");
@@ -114,22 +115,21 @@ export function RaiseInvoiceDialog({
               <tbody className="divide-y divide-border">
                 {deal.lines.map((l, i) => (
                   <tr key={i} className={deal.remaining[i] <= 0 ? "opacity-50" : ""}>
-                    <td className="px-3 py-2">{l.description}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{formatINR(l.rate)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {deal.remaining[i]} {l.unit}
-                    </td>
                     <td className="px-3 py-2">
-                      <Input
-                        type="number"
-                        min={0}
-                        max={deal.remaining[i]}
-                        step="any"
-                        disabled={deal.remaining[i] <= 0}
-                        className="text-right tabular-nums"
+                      {l.description}
+                      <MonthlyNote status={deal.monthly?.[i]} dueNow={(deal.due?.[i] ?? 0) > 0} />
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {formatINR(l.monthly ? l.rate * l.monthly.perMonth : l.rate)}
+                      {l.monthly && <span className="text-xs text-muted-foreground">/mo</span>}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">{leftText(l, deal.remaining[i])}</td>
+                    <td className="px-3 py-2">
+                      <BillNowInput
+                        line={l}
+                        remaining={deal.remaining[i]}
                         value={qty[i] ?? 0}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) => setQty((prev) => prev.map((q, j) => (j === i ? Number(e.target.value) : q)))}
+                        onChange={(v) => setQty((prev) => prev.map((q, j) => (j === i ? v : q)))}
                       />
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatINR(lines[i].taxable)}</td>

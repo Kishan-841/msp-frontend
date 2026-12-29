@@ -27,7 +27,7 @@ import { notify } from "@/lib/notify";
 import { cn, formatINR } from "@/lib/utils";
 import { stateName } from "@/lib/gst";
 import { VendorDialog } from "@/app/(dashboard)/vendors/_components/VendorDialog";
-import type { CompanySettings, PurchaseOrder, Quote, Vendor } from "@/types";
+import type { CompanySettings, PurchaseOrder, Quote, Vendor, MonthlyTerms } from "@/types";
 
 // One row per quote line, in the same order the backend uses (utils/poCalc.ts quoteLines).
 // A quote can be bought from several vendors: tick the lines (and quantity) THIS vendor
@@ -47,6 +47,7 @@ type Row = {
   customerRate: number;
   buyingRate: number;
   gstPercent: number;
+  monthly?: MonthlyTerms;
 };
 
 type OpenLine = {
@@ -59,6 +60,7 @@ type OpenLine = {
   rate: number; // customer rate
   gstPercent: number;
   remaining: number;
+  monthly?: MonthlyTerms; // billed monthly: quantity is in month-units (qty × months)
 };
 
 /** Quote's buying-price estimates, in quote-line order */
@@ -89,6 +91,7 @@ function rowsFor(lines: OpenLine[], estimates: number[], current?: PurchaseOrder
       customerRate: l.rate,
       buyingRate: own?.rate ?? estimates[l.lineIndex] ?? 0, // the quote's estimate until the vendor's price is in
       gstPercent: l.gstPercent,
+      monthly: l.monthly,
     };
   });
 }
@@ -571,6 +574,9 @@ export function PoDialog({ open, onClose, onSuccess, quoteId, po }: PoDialogProp
                           <p className="text-xs text-muted-foreground">
                             {r.requirement}
                             {r.hsnCode ? ` · HSN ${r.hsnCode}` : ""}
+                            {r.monthly
+                              ? ` · monthly: ${r.monthly.perMonth} × ${r.monthly.months} months, rate per month (order whole multiples of ${r.monthly.months})`
+                              : ""}
                             {done
                               ? " · already on another PO"
                               : r.open < r.quoteQty

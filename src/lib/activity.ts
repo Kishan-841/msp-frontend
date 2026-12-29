@@ -132,6 +132,9 @@ const RULES: Rule[] = [
   // ── Quote ───────────────────────────────────────────────────────────────
   [/^Quote (\S+) created$/i, (m) => ({ icon: FileText, tone: TONE.indigo, title: "Quote prepared", details: [m[1]] })],
   [/^Quote (\S+) revised to (v\d+)$/i, (m) => ({ icon: FileText, tone: TONE.amber, title: "Quote revised", details: [m[1], m[2]] })],
+  [/^Payment terms of (.+) on (\S+) changed to (.+)$/i, (m) => ({
+    icon: FileText, tone: TONE.amber, title: `Payment terms changed: ${m[1]}`, details: [m[2], m[3]],
+  })],
   [/^Quote (\S+) submitted for approval$/i, (m) => ({
     icon: Send, tone: TONE.purple, title: "Quote sent to Admin for approval", details: [m[1]],
   })],

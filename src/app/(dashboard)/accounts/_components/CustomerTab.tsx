@@ -12,6 +12,7 @@ import { PillTabs, type PillTab } from "@/components/ui/tabs-pill";
 import { useTaskStore } from "@/stores/task-store";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuthStore } from "@/stores/auth-store";
+import { MonthlyDueTag } from "@/components/accounts/MonthlyBilling";
 import api from "@/lib/axios";
 import { formatDateIN, formatINR, formatPaymentStatus, getPaymentStatusColor } from "@/lib/utils";
 import { RaiseInvoiceDialog } from "@/components/accounts/RaiseInvoiceDialog";
@@ -110,14 +111,17 @@ export function CustomerTab({
         key: "billed",
         header: "Invoiced so far",
         cell: (d) => (
-          <span className="text-sm text-muted-foreground">
-            {d.invoiceCount ? `${d.invoiceCount} invoice${d.invoiceCount === 1 ? "" : "s"}` : "None"}
-          </span>
+          <div className="flex flex-col items-start">
+            <span className="text-sm text-muted-foreground">
+              {d.invoiceCount ? `${d.invoiceCount} invoice${d.invoiceCount === 1 ? "" : "s"}` : "None"}
+            </span>
+            <MonthlyDueTag monthly={d.monthly} />
+          </div>
         ),
       },
       {
         key: "left",
-        header: "Left to bill (incl. GST)",
+        header: "To bill now (incl. GST)",
         className: "text-right",
         headClassName: "text-right",
         cell: (d) => <span className="font-medium tabular-nums">{formatINR(d.remainingValue)}</span>,

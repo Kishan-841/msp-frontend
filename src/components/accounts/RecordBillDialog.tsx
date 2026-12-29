@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import api from "@/lib/axios";
+import { BillNowInput, MonthlyNote, leftText } from "@/components/accounts/MonthlyBilling";
 import { useDiscardGuard } from "@/hooks/useDiscardGuard";
 import { notify } from "@/lib/notify";
 import { addDays, todayIST } from "@/lib/dueIn";
@@ -54,7 +55,7 @@ export function RecordBillDialog({
 
   useEffect(() => {
     if (!po) return;
-    setQty(po.remaining);
+    setQty(po.due ?? po.remaining); // monthly lines: only the months due now
     setRates(po.lines.map((l) => l.rate));
     const today = todayIST();
     setInvoiceDate(today);
@@ -157,7 +158,10 @@ export function RecordBillDialog({
               <tbody className="divide-y divide-border">
                 {po.lines.map((l, i) => (
                   <tr key={i} className={po.remaining[i] <= 0 ? "opacity-50" : ""}>
-                    <td className="px-3 py-2">{l.description}</td>
+                    <td className="px-3 py-2">
+                      {l.description}
+                      <MonthlyNote status={po.monthly?.[i]} dueNow={(po.due?.[i] ?? 0) > 0} />
+                    </td>
                     <td className="px-3 py-2">
                       <Input
                         type="number"
@@ -186,20 +190,13 @@ export function RecordBillDialog({
                         </p>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {po.remaining[i]} {l.unit}
-                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">{leftText(l, po.remaining[i])}</td>
                     <td className="px-3 py-2">
-                      <Input
-                        type="number"
-                        min={0}
-                        max={po.remaining[i]}
-                        step="any"
-                        disabled={po.remaining[i] <= 0}
-                        className="text-right tabular-nums"
+                      <BillNowInput
+                        line={l}
+                        remaining={po.remaining[i]}
                         value={qty[i] ?? 0}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) => setQty((prev) => prev.map((q, j) => (j === i ? Number(e.target.value) : q)))}
+                        onChange={(v) => setQty((prev) => prev.map((q, j) => (j === i ? v : q)))}
                       />
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatINR(lines[i].taxable)}</td>

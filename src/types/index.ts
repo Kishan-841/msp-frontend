@@ -151,8 +151,14 @@ export interface QuoteService {
   total: number;
 }
 
+/** Payment terms of a requirement — MONTHLY only for Software (Cloud, Licence …) */
+export type Billing = 'ONE_TIME' | 'MONTHLY';
+
 export interface QuoteRequirement {
   name: string;
+  /** MONTHLY: prices are per month; line amounts = price × qty × months */
+  billing?: Billing;
+  months?: number;
   items: QuoteItem[];
   services: QuoteService[];
   subtotal: number;
@@ -341,8 +347,23 @@ export interface PurchaseOrder {
 // ---------- Phase 3: sales & money
 
 // Customer invoice line — a quote line at the customer's price
+/** A monthly line counts in month-units: perMonth units = one month */
+export interface MonthlyTerms {
+  months: number;
+  perMonth: number;
+}
+
+/** Where a monthly line stands in billing (null for one-time lines) */
+export interface MonthlyStatus extends MonthlyTerms {
+  billedMonths: number;
+  nextMonth: number | null;
+  nextDueOn: string | null;
+  firstBilledOn: string | null;
+}
+
 export interface InvoiceLine {
   lineIndex: number;
+  monthly?: MonthlyTerms;
   kind: 'ITEM' | 'SERVICE';
   requirement: string;
   description: string;
@@ -463,6 +484,9 @@ export interface ReadyToInvoice {
   lines: InvoiceLine[];
   billed: number[];
   remaining: number[];
+  /** what's due now: one-time → everything left; monthly → the months that have started */
+  due: number[];
+  monthly: (MonthlyStatus | null)[];
   remainingValue: number;
   invoiceCount: number;
 }
@@ -478,6 +502,8 @@ export interface ReadyToBill {
   lines: InvoiceLine[];
   billed: number[];
   remaining: number[];
+  due: number[];
+  monthly: (MonthlyStatus | null)[];
   remainingValue: number;
   billCount: number;
 }
@@ -558,6 +584,7 @@ export type QuoteChange =
       internal?: boolean;
     }
   | { type: "notes"; from: string | null; to: string | null }
+  | { type: "terms"; requirement: string; from: string; to: string }
   | { type: "total"; field: "subtotal" | "totalAmount"; from: number; to: number };
 
 export interface QuoteVersion {

@@ -17,6 +17,7 @@ import { PaymentDialog } from "@/components/accounts/PaymentDialog";
 import type { PaymentStatus, PurchaseInvoice, ReadyToBill } from "@/types";
 import { BalancesTable, PaymentsTable } from "./shared";
 import { useAuthStore } from "@/stores/auth-store";
+import { MonthlyDueTag } from "@/components/accounts/MonthlyBilling";
 import api from "@/lib/axios";
 import { notify } from "@/lib/notify";
 import { apiErrorMessage } from "@/lib/utils";
@@ -275,14 +276,17 @@ export function VendorTab({
       key: "billed",
       header: "Recorded so far",
       cell: (p) => (
-        <span className="text-sm text-muted-foreground">
-          {p.billCount ? `${p.billCount} vendor invoice${p.billCount === 1 ? "" : "s"}` : "None"}
-        </span>
+        <div className="flex flex-col items-start">
+          <span className="text-sm text-muted-foreground">
+            {p.billCount ? `${p.billCount} vendor invoice${p.billCount === 1 ? "" : "s"}` : "None"}
+          </span>
+          <MonthlyDueTag monthly={p.monthly} />
+        </div>
       ),
     },
     {
       key: "left",
-      header: "Not yet invoiced (incl. GST)",
+      header: "Due from vendor now (incl. GST)",
       className: "text-right",
       headClassName: "text-right",
       cell: (p) => <span className="font-medium tabular-nums">{formatINR(p.remainingValue)}</span>,

@@ -1,5 +1,6 @@
 "use client";
 
+import { TermsBadge } from "@/components/quotes/PaymentTerms";
 import { useState } from "react";
 import { format } from "date-fns";
 import { ChevronDown, History, Minus, Pencil, Plus } from "lucide-react";
@@ -68,6 +69,18 @@ function ChangeLine({ c }: { c: QuoteChange }) {
       </li>
     );
   }
+  if (c.type === "terms") {
+    return (
+      <li className={cn("flex items-start gap-2 rounded-md px-2 py-1", CHANGED)}>
+        <Pencil className="mt-0.5 size-3.5 shrink-0" />
+        <span>
+          <b className="font-medium">{c.requirement}</b>
+          <span className="opacity-70"> · </span>Payment terms{" "}
+          <span className="line-through opacity-60">{c.from}</span> → <b className="font-semibold">{c.to}</b>
+        </span>
+      </li>
+    );
+  }
   if (c.type === "notes") {
     return (
       <li className={cn("flex items-start gap-2 rounded-md px-2 py-1", CHANGED)}>
@@ -127,6 +140,7 @@ function VersionLines({ v }: { v: QuoteVersion }) {
               <tr key={`r${ri}`} className="bg-muted/30">
                 <td colSpan={5} className="px-3 py-1.5 text-xs font-semibold">
                   {r.name}
+                  <TermsBadge billing={r.billing} months={r.months} />
                 </td>
               </tr>,
               ...r.items.map((it, ii) => {

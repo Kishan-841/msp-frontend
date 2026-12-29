@@ -31,7 +31,9 @@ import { useRouter } from "next/navigation";
 import api from "@/lib/axios";
 import { cn, formatINR } from "@/lib/utils";
 import { notify } from "@/lib/notify";
-import type { Quote, Lead } from "@/types";
+import type { Billing, Quote, Lead } from "@/types";
+import { useProductTypes } from "@/stores/catalog-store";
+import { PaymentTerms } from "@/components/quotes/PaymentTerms";
 
 // Draft shapes — prices are excl. GST; amounts are computed (backend recomputes on save)
 type DraftItem = {
@@ -50,7 +52,16 @@ type DraftRequirement = {
   name: string;
   items: DraftItem[];
   services: DraftService[];
+  // payment terms (Software only): MONTHLY → prices are per month, amount × months
+  billing?: Billing;
+  months?: number;
 };
+
+/** How many months the requirement's prices are multiplied by (1 for one-time) */
+const monthsOf = (r: DraftRequirement) => (r.billing === "MONTHLY" ? Math.max(1, Math.round(Number(r.months) || 1)) : 1);
+/** Cloud is almost always paid monthly — new Cloud requirements start that way */
+const DEFAULT_MONTHS = 12;
+const startsMonthly = (name: string) => /cloud/i.test(name);
 
 const DEFAULT_GST = 18;
 // make · model · HSN · qty · unit · buying · selling · GST · amount · remove
@@ -86,14 +97,14 @@ const line = (taxable: number, gstPercent: number) => {
   const g = round2((t * (Number(gstPercent) || 0)) / 100);
   return { taxable: t, gst: g, total: round2(t + g) };
 };
-const itemLine = (it: DraftItem) =>
-  line((Number(it.quantity) || 0) * (Number(it.unitPrice) || 0), it.gstPercent);
-const serviceLine = (sv: DraftService) => line(Number(sv.price) || 0, sv.gstPercent);
+const itemLine = (it: DraftItem, months = 1) =>
+  line((Number(it.quantity) || 0) * (Number(it.unitPrice) || 0) * months, it.gstPercent);
+const serviceLine = (sv: DraftService, months = 1) => line((Number(sv.price) || 0) * months, sv.gstPercent);
 
 function totalsFor(reqs: DraftRequirement[]) {
   const lines = reqs.flatMap((r) => [
-    ...r.items.map(itemLine),
-    ...r.services.map(serviceLine),
+    ...r.items.map((it) => itemLine(it, monthsOf(r))),
+    ...r.services.map((sv) => serviceLine(sv, monthsOf(r))),
   ]);
   const subtotal = round2(lines.reduce((a, l) => a + l.taxable, 0));
   const gst = round2(lines.reduce((a, l) => a + l.gst, 0));
@@ -106,18 +117,19 @@ function costOf(reqs: DraftRequirement[]) {
   let sellingCosted = 0; // selling value of the lines that have a buying price
   let missing = 0;
   for (const r of reqs) {
+    const m = monthsOf(r);
     for (const it of r.items) {
       const b = Number(it.buyingPrice) || 0;
       if (b > 0) {
-        buying += (Number(it.quantity) || 0) * b;
-        sellingCosted += itemLine(it).taxable;
+        buying += (Number(it.quantity) || 0) * b * m;
+        sellingCosted += itemLine(it, m).taxable;
       } else missing++;
     }
     for (const sv of r.services) {
       const b = Number(sv.buyingPrice) || 0;
       if (b > 0) {
-        buying += b;
-        sellingCosted += serviceLine(sv).taxable;
+        buying += b * m;
+        sellingCosted += serviceLine(sv, m).taxable;
       } else missing++;
     }
   }
@@ -133,6 +145,7 @@ function fingerprint(reqs: DraftRequirement[], notes: string) {
     notes: notes.trim(),
     reqs: reqs.map((r) => ({
       name: r.name.trim(),
+      terms: r.billing === "MONTHLY" ? n(r.months) : 0,
       items: r.items.map((it) => [
         it.make.trim(),
         it.description.trim(),
@@ -158,6 +171,8 @@ function validate(reqs: DraftRequirement[]): string | null {
     if (!r.name.trim()) return `${label}: enter a requirement name (e.g. Firewall).`;
     if (r.items.length + r.services.length === 0)
       return `${label}: add at least one item or service.`;
+    if (r.billing === "MONTHLY" && !(Number.isInteger(Number(r.months)) && Number(r.months) >= 1 && Number(r.months) <= 120))
+      return `${label}: enter how many months it runs for (1–120).`;
     for (const it of r.items) {
       if (!it.make.trim()) return `${label}: every item needs a make (e.g. Fortinet).`;
       if (!it.hsnCode.trim()) return `${label}: every item needs an HSN code.`;
@@ -219,6 +234,10 @@ export function QuoteDialog({
   const [touched, setTouched] = useState(false);
 
   const leadId = preselectedLeadId ?? quote?.leadId;
+  // monthly / one-time payment terms are offered only on Software requirements (Cloud, Licence …)
+  const softwareTypes = useProductTypes().SOFTWARE;
+  const isSoftware = (name: string) =>
+    softwareTypes.some((t) => t.toLowerCase() === name.trim().toLowerCase());
 
   const fetchLead = useCallback(async (id: string, prefill: boolean) => {
     setLeadLoading(true);
@@ -241,6 +260,9 @@ export function QuoteDialog({
             }));
             return {
               name: r.name,
+              ...(r.category === "SOFTWARE" && startsMonthly(r.name)
+                ? { billing: "MONTHLY" as const, months: DEFAULT_MONTHS }
+                : {}),
               items: r.category === "HARDWARE" ? (picked.length ? picked : [emptyItem()]) : [],
               services:
                 r.category === "SOFTWARE"
@@ -271,6 +293,7 @@ export function QuoteDialog({
       const loaded: DraftRequirement[] =
         (quote.items ?? []).map((r) => ({
           name: r.name,
+          ...(r.billing === "MONTHLY" ? { billing: "MONTHLY" as const, months: r.months ?? 1 } : {}),
           items: r.items.map((it) => ({
             make: it.make,
             description: it.description ?? "",
@@ -350,6 +373,9 @@ export function QuoteDialog({
         notes: notes.trim() || undefined,
         requirements: requirements.map((r) => ({
           name: r.name.trim(),
+          ...(r.billing === "MONTHLY" && isSoftware(r.name)
+            ? { billing: "MONTHLY", months: Math.round(Number(r.months)) }
+            : {}),
           items: r.items.map((it) => ({
             make: it.make.trim(),
             description: it.description.trim() || undefined,
@@ -505,6 +531,8 @@ export function QuoteDialog({
           {/* Requirements */}
           {requirements.map((req, ri) => {
             const reqTotals = totalsFor([req]);
+            const m = monthsOf(req);
+            const canMonthly = isSoftware(req.name);
             return (
               <div key={ri} className="space-y-4 rounded-xl border border-border p-4">
                 <div className="flex items-end gap-3">
@@ -514,7 +542,13 @@ export function QuoteDialog({
                       id={`req-${ri}`}
                       placeholder="e.g. Firewall"
                       value={req.name}
-                      onChange={(e) => updateReq(ri, { name: e.target.value })}
+                      onChange={(e) =>
+                        updateReq(ri, {
+                          name: e.target.value,
+                          // not a Software type any more → back to one-time
+                          ...(isSoftware(e.target.value) ? {} : { billing: undefined, months: undefined }),
+                        })
+                      }
                     />
                   </div>
                   <Button
@@ -530,6 +564,17 @@ export function QuoteDialog({
                     <Trash2 className="size-4" />
                   </Button>
                 </div>
+
+                {canMonthly && (
+                  <PaymentTerms
+                    id={`terms-${ri}`}
+                    billing={req.billing ?? "ONE_TIME"}
+                    months={req.months}
+                    onChange={(billing, months) =>
+                      updateReq(ri, billing === "MONTHLY" ? { billing, months } : { billing: undefined, months: undefined })
+                    }
+                  />
+                )}
 
                 {/* Items */}
                 <div className="space-y-2">
@@ -550,7 +595,7 @@ export function QuoteDialog({
                           <span title="What we expect to pay per unit, excl. GST — internal, never shown to the customer">
                             Buying rate (excl. GST)
                           </span>
-                          <span>Selling rate (excl. GST)</span>
+                          <span>{req.billing === "MONTHLY" ? "Selling rate / month (excl. GST)" : "Selling rate (excl. GST)"}</span>
                           <span>GST %</span>
                           <span className="text-right">Amount</span>
                           <span className="w-8" />
@@ -631,7 +676,7 @@ export function QuoteDialog({
                               className="truncate text-right text-sm font-medium tabular-nums"
                               title="Amount incl. GST"
                             >
-                              {formatINR(itemLine(it).total)}
+                              {formatINR(itemLine(it, m).total)}
                             </span>
                             <Button
                               type="button"
@@ -670,7 +715,7 @@ export function QuoteDialog({
                       <div className={cn(SERVICE_GRID, "gap-2 px-1 text-[11px] font-medium text-muted-foreground")}>
                         <span>Description (incl. provider)</span>
                         <span title="What we expect to pay, excl. GST — internal, never shown to the customer">Buying price (excl. GST)</span>
-                        <span>Selling price (excl. GST)</span>
+                        <span>{req.billing === "MONTHLY" ? "Selling price / month (excl. GST)" : "Selling price (excl. GST)"}</span>
                         <span>GST %</span>
                         <span className="text-right">Amount</span>
                         <span className="w-8" />
@@ -721,7 +766,7 @@ export function QuoteDialog({
                             onChange={(gstPercent) => updateService(ri, si, { gstPercent })}
                           />
                           <span className="truncate text-right text-sm font-medium tabular-nums">
-                            {formatINR(serviceLine(sv).total)}
+                            {formatINR(serviceLine(sv, m).total)}
                           </span>
                           <Button
                             type="button"

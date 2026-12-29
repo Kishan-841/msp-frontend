@@ -48,6 +48,9 @@ import { useAuthStore } from "@/stores/auth-store";
 import { NextStepBanner, quoteNextStep } from "@/components/NextStepBanner";
 import type { Quote, QuoteStatus } from "@/types";
 import { QuoteHistory } from "@/components/quotes/QuoteHistory";
+import { TermsBadge } from "@/components/quotes/PaymentTerms";
+import { ChangeTermsDialog } from "@/components/quotes/ChangeTermsDialog";
+import { useProductTypes } from "@/stores/catalog-store";
 import { QuoteDialog } from "../_components/QuoteDialog";
 import { AcceptQuoteDialog } from "../_components/AcceptQuoteDialog";
 import { PoDialog } from "@/app/(dashboard)/purchase-orders/_components/PoDialog";
@@ -156,6 +159,9 @@ export default function QuoteDetailPage() {
     (["SUBMITTED", "APPROVED", "SENT"].includes(quote.status) ||
       (quote.status === "REJECTED" && quote.lead?.status === "QUOTE_REJECTED"));
   const canApprove = user?.role === "ADMIN";
+  // Admin may switch a Software requirement monthly ↔ one-time after acceptance
+  const softwareTypes = useProductTypes().SOFTWARE.map((t) => t.toLowerCase());
+  const [termsFor, setTermsFor] = useState<number | null>(null);
   // Customer-facing steps (email, mark sent, customer accepted): the assigned Sales person or Admin
   const canShare = canWorkLead(user, quote?.lead?.assignedToId);
 
@@ -347,6 +353,18 @@ export default function QuoteDetailPage() {
 
   return (
     <div className="space-y-6 pb-6">
+      {termsFor !== null && quote.items?.[termsFor] && (
+        <ChangeTermsDialog
+          quoteId={quote.id}
+          requirement={quote.items[termsFor]}
+          requirementIndex={termsFor}
+          onClose={() => setTermsFor(null)}
+          onSuccess={() => {
+            setTermsFor(null);
+            fetchQuote();
+          }}
+        />
+      )}
       {/* Breadcrumb */}
       <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
         <button
@@ -711,6 +729,19 @@ export default function QuoteDetailPage() {
                   <tr className="bg-indigo-50/60 dark:bg-indigo-500/10">
                     <td colSpan={labelCols} className="px-4 py-2.5 font-semibold text-indigo-900 dark:text-indigo-200">
                       {req.name}
+                      <TermsBadge billing={req.billing} months={req.months} />
+                      {user?.role === "ADMIN" &&
+                        quote.status === "ACCEPTED" &&
+                        softwareTypes.includes(req.name.trim().toLowerCase()) && (
+                          <Button
+                            variant="link"
+                            size="sm"
+                            className="ml-2 h-auto p-0 text-xs"
+                            onClick={() => setTermsFor(ri)}
+                          >
+                            Change payment terms
+                          </Button>
+                        )}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-indigo-900 dark:text-indigo-200">
                       {formatINR(req.total)}
@@ -736,6 +767,7 @@ export default function QuoteDetailPage() {
                       {showCost && <CostCell buy={it.buyingPrice} sell={it.unitPrice} />}
                       <td className="px-4 py-3 text-right font-mono tabular-nums text-muted-foreground">
                         {formatINR(it.unitPrice)}
+                        {req.billing === "MONTHLY" && <span className="text-xs">/mo</span>}
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">
                         {it.gstPercent}%
@@ -761,6 +793,7 @@ export default function QuoteDetailPage() {
                       {showCost && <CostCell buy={sv.buyingPrice} sell={sv.price} />}
                       <td className="px-4 py-3 text-right font-mono tabular-nums text-muted-foreground">
                         {formatINR(sv.price)}
+                        {req.billing === "MONTHLY" && <span className="text-xs">/mo</span>}
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">
                         {sv.gstPercent}%
@@ -1043,15 +1076,16 @@ function quoteCost(reqs: Quote["items"]) {
   let selling = 0;
   let missing = 0;
   for (const r of reqs) {
+    const m = r.billing === "MONTHLY" ? r.months ?? 1 : 1; // monthly: buying rate is per month too
     for (const it of r.items) {
       if ((it.buyingPrice ?? 0) > 0) {
-        buying += it.quantity * (it.buyingPrice ?? 0);
+        buying += it.quantity * (it.buyingPrice ?? 0) * m;
         selling += it.taxableAmount;
       } else missing++;
     }
     for (const sv of r.services) {
       if ((sv.buyingPrice ?? 0) > 0) {
-        buying += sv.buyingPrice ?? 0;
+        buying += (sv.buyingPrice ?? 0) * m;
         selling += sv.taxableAmount;
       } else missing++;
     }
