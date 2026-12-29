@@ -21,6 +21,7 @@ import { notify } from "@/lib/notify";
 import { useAuthStore } from "@/stores/auth-store";
 import { uploadAttachment } from "@/components/attachments/AttachmentList";
 import { isValidGstin, stateName } from "@/lib/gst";
+import { cn } from "@/lib/utils";
 
 interface AcceptQuoteDialogProps {
   open: boolean;
@@ -59,6 +60,16 @@ export function AcceptQuoteDialog({
   const needsGstin = leadGstin === "";
   const gstinClean = gstin.trim().toUpperCase();
   const gstinOk = isValidGstin(gstinClean);
+  // say what's wrong while typing, so a greyed-out button is never a mystery
+  const gstinProblem = !gstinClean
+    ? "Enter the customer's 15-character GSTIN to continue."
+    : !/^\d{0,2}$/.test(gstinClean.slice(0, 2))
+      ? "A GSTIN starts with the 2-digit state code (e.g. 27 for Maharashtra)."
+      : gstinClean.length < 15
+        ? `${gstinClean.length} of 15 characters. A GSTIN looks like 27ABCDE1234F1Z5.`
+        : !gstinOk
+          ? "That isn't a valid GSTIN. Check the 15 characters."
+          : null;
 
   useEffect(() => {
     if (open) {
@@ -167,10 +178,21 @@ export function AcceptQuoteDialog({
                   maxLength={15}
                   onChange={(e) => setGstin(e.target.value.toUpperCase())}
                   className="bg-background font-mono uppercase"
-                  aria-invalid={gstinClean.length === 15 && !gstinOk}
+                  aria-invalid={!!gstinClean && !!gstinProblem && (gstinClean.length === 15 || !/^\d{0,2}$/.test(gstinClean.slice(0, 2)))}
+                  aria-describedby="acceptGstinHint"
                 />
-                {gstinClean.length === 15 && !gstinOk && (
-                  <p className="text-xs text-destructive">That isn&apos;t a valid GSTIN. Check the 15 characters.</p>
+                {gstinProblem && (
+                  <p
+                    id="acceptGstinHint"
+                    className={cn(
+                      "text-xs",
+                      gstinClean.length === 15 || !/^\d{0,2}$/.test(gstinClean.slice(0, 2))
+                        ? "text-destructive"
+                        : "text-amber-800 dark:text-amber-200"
+                    )}
+                  >
+                    {gstinProblem}
+                  </p>
                 )}
                 {gstinOk && (
                   <p className="text-xs text-muted-foreground">
